@@ -76,6 +76,20 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: ./tools/release/export_android.sh
 
+      # Godot's native signed export, untouched. zipalign -c -P 16 -v 4 and
+      # -c -v 4, apksigner verify --verbose (v2 + v3), baseline profile kept,
+      # extractNativeLibs and the .so layout. See docs/tech/android-v011-launch-crash-rca.md.
+      - name: Verify the arm64-v8a release APK as exported
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(build/release/*-android-release.apk)
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "expected one release APK, found ${#apks[@]}" >&2
+            exit 1
+          fi
+          ./tools/release/verify_android_apk.sh --abi arm64-v8a --baseline-profile "${apks[0]}"
+
       - name: Boot the exported pack and check the menu
         run: ./tools/smoke_exported_menu.sh
 
