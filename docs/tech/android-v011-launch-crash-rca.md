@@ -22,6 +22,7 @@ v0.1.0 的菜单不建 `CrowdView`，菜单在那台手机上又画不出来，�
 | 编码精度 | 用 Godot 把 Art 的 PNG 按 `mix(offset_min, offset_max, rgb)` 解码，再和旧 EXR 逐像素比：LOD0 最大误差 X 1.03 / Y 4.04 / Z 4.58 mm，LOD1 X 1.00 / Y 4.00 / Z 4.76 mm。JSON 的 `offset_min/max` 和 EXR 的实际最小/最大值逐位相同。PNG 只有 `IHDR/IDAT/IEND`，没有 sRGB / gAMA 块 |
 | 导入 | `compress/mode=0`，`mipmaps/generate=false`，`detect_3d/compress_to=0`，`vram_texture: false`。测试确认导入后的像素和源 PNG 逐字节一致 |
 | Shader | `vat_positions` 仍是 `hint_default_black, filter_nearest, repeat_disable`，没有 `source_color`（线性）。新增 `uniform vec3 vat_offset_min / vat_offset_max`，`vat_sample` 返回 `mix(vat_offset_min, vat_offset_max, texelFetch(vat_positions, ivec2(col, row), 0).rgb)` |
+| 渲染对比 | 用同一个固定机位、固定相位的脚本（行走、受击、死亡各一）分别在 v0.1.1（EXR）和本分支（PNG）上用桌面 GL Compatibility 渲染：1080×1920 里只有 0.25% 的像素差超过 8/255，都在轮廓边上，姿势一致 |
 | 菜单 | 修复后菜单不建 `CrowdView`。5 个士兵是普通 `MeshInstance3D`，材质是 `StandardMaterial3D` + `palette.png`，脚下是 v0.1.0 已经在这台手机上画过的 `blob_shadow.gdshader`。菜单阶段不编译任何含 VAT 的 shader，也不加载 VAT 贴图。`CrowdView` 在第一次 `start_level` 时才建 |
 
 ## 审查 2：APK 打包（Android 16）
@@ -76,6 +77,10 @@ v0.1.0 的菜单不建 `CrowdView`，菜单在那台手机上又画不出来，�
 - **VAT 换成 zb-vat-2**：两张 RGBA8 PNG 和新 JSON（`offset_min / offset_max`），EXR 和对应的 `.import` 删除，仓库和 APK 里都没有浮点 EXR 了（`test_no_float_exr_ships`）。`VatClipset` 读 offset，没有 offset 时退回静态姿势；`apply_to` 写入 `vat_offset_min / max`。格式说明在 [../art/vat-format.md](../art/vat-format.md) 第 7 节。
 - **打包**：撤掉删 profile 再重签的步骤，加上 `verify_android_apk.sh` 和 CI 里的 arm64 正式包校验。
 - **预设**：两个 Android 预设都是 edge-to-edge 开、沉浸关，有测试。
+
+## 代价：shader 编译挪到进关那一帧
+
+菜单不再画人群以后，人群、描边和门的 shader 在第 1 关第一帧才编译（Compatibility 渲染器同步编译）。本地 API 34 x86_64 模拟器（`swangle_indirect`，软件 GPU）上测得 `start_level` 本身（含 `CrowdView.setup()` 和 VAT 加载）210–301 ms，第一帧约 10 秒。之后正常推进。硬件 GPU 上这是一次性编译。第一次 CI（[run 46696919630](https://github.com/sylsaint/zombie-blaster/actions/runs/46696919630)）的模拟器 job 因此失败：脚本点完「第 1 关」只固定等 15 秒，截图时只走完这一帧，census 里还没有行走僵尸。脚本现在先等 15 秒，再最多等 90 秒直到 census 里出现行走僵尸。smoke APK 会打印 `LEVEL_START setup_ms` / `LEVEL_FIRST_FRAME ms`，记录在 `level-start.txt`。检查标准没有放宽。
 
 ## 验证
 
