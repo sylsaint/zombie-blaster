@@ -87,5 +87,7 @@ v0.1.0 的菜单不建 `CrowdView`，菜单在那台手机上又画不出来，�
 - GUT：`godot --headless` 跑全部测试通过，日志里没有 `ERROR` / `WARNING`。
 - `tools/smoke_exported_menu.sh`：`SMOKE_MENU_OK`、`SMOKE_MENU_NO_VAT_OK`、`SMOKE_LEVEL1_OK`。
 - 本地 `tools/release/export_android.sh`（JDK 21、build-tools 36.0.0）：release、profile、debug、x86_64 smoke 四个原生包全部通过 `verify_android_apk.sh`。
-- CI：Test workflow（GUT）和 Release workflow（Android 导出、arm64 正式包校验、导出冒烟、API 34 x86_64 模拟器的菜单 / 安全区 / 第 1 关 `LEVEL1_CENSUS` 截图）。run 链接见 PR。
+- CI：Test workflow（GUT）和 Release workflow（Android 导出、arm64 正式包校验、导出冒烟、API 34 x86_64 模拟器的菜单 / 安全区 / 第 1 关 `LEVEL1_CENSUS` 截图）。提交 `03862fb` 上：
+  - [Test run 46702008150](https://github.com/sylsaint/zombie-blaster/actions/runs/46702008150)：148/148，主场景 30 帧无错误无警告。
+  - [Release run 46702008168](https://github.com/sylsaint/zombie-blaster/actions/runs/46702008168)：arm64 正式包 `zipalign -c -P 16 -v 4: ok`、`zipalign -c -v 4: ok`，v2 / v3 签名为 true，`baseline.prof` / `baseline.profm` 都在。导出冒烟出现三个 `SMOKE_*`。模拟器上 safe area 是 `y=63 h=1794`，菜单截图通过；`LEVEL_START setup_ms=632`，`LEVEL_FIRST_FRAME ms=18950`，`LEVEL1_CENSUS soldiers=15 walkers=15 gates=12`。
 - 真机：还需要 QA 在小米 15 Pro 上装 PR 产物 `android-apks` 里的 release APK 确认。
