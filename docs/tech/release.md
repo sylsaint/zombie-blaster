@@ -7,7 +7,7 @@ Godot 版本钉在 `tools/godot.version`（当前 4.7.2 stable）。流水线是
 | 触发 | 做什么 |
 | --- | --- |
 | 推送 `v*` 标签，例如 `v0.1.0` | Android 和 iOS 都出包，并挂到**同名** GitHub Release。这是唯一会创建 Release 的路径。另外上传 profile APK artifact，不挂到 Release |
-| 改 `.github/workflows/release.yml`、`export_presets.cfg`、`tools/release/**`、`tools/smoke_exported_menu.sh`、`tools/emulator_menu_smoke.sh` 或 `docs/tech/release.md` 的 pull request | 打 arm64 的 Android release / debug APK，去掉 release 模板里的 baseline profile，无头启动导出的 pck 确认主菜单和第 1 关，再另打一份只给 CI 用的 x86_64 smoke APK，在 API 34 模拟器里安装**这一份**并截主菜单和第 1 关。都只上传 artifact。不跑 iOS，不创建 Release |
+| 改 `.github/workflows/release.yml`、`export_presets.cfg`、`tools/release/**`、`tools/smoke_exported_menu.sh`、`tools/emulator_menu_smoke.sh` 或 `docs/tech/release.md` 的 pull request | 打 arm64 的 Android release / debug APK，原样校验 Godot 签好的 arm64 release APK（`zipalign -c -P 16 -v 4`、`zipalign -c -v 4`、`apksigner verify --verbose`、baseline profile 仍在），无头启动导出的 pck 确认主菜单（不建 CrowdView、不载 VAT）和第 1 关，再另打一份只给 CI 用的 x86_64 smoke APK，在 API 34 模拟器里安装**这一份**并截主菜单和第 1 关。都只上传 artifact。不跑 iOS，不创建 Release |
 | Actions 里手动 `workflow_dispatch` | Android、profile 和 iOS 都出包，只上传 artifact，**不**创建 Release。可选输入 `artifact_tag` 用来拼文件名；留空时用 `manual-<短 SHA>` |
 
 推送到 `master`（或其它分支）**不会**跑这条流水线。没有 `push.branches`。
@@ -46,7 +46,7 @@ Job 跑在 `ubuntu-24.04`：
 4. 提交进仓库的预设只有 **arm64-v8a**。正式包、debug 包和 profile 包都是这一份原生库，体积和真机拿到的包一致。要 32 位时再把预设里的 `architectures/armeabi-v7a` 改成 true。模拟器另打一份只含 **x86_64** 的 release 包：导出设置与正式包相同，工作副本里临时关掉 `architectures/arm64-v8a`、打开 `architectures/x86_64`，脚本结束会把预设还原。这份包不进 `build/release/`。x86_64 系统镜像翻译 arm64 时 3D 车道还在，Godot 的 canvas 不出现，debug 模板也一样，所以那次模拟器结果说明不了真机上的菜单问题。
 5. `export_filter` 是 `all_resources`，所以 `data/levels/`（`level_01`–`level_03`）和 `assets/`（模型、贴图、vfx）会打进 APK。脚本在导出后检查这些路径还在；缺了就失败。`build/` 里放了 `.gdignore`，导出目录不会再被扫回去。
 6. `gradle_build/use_gradle_build` 保持关闭，产物是 APK。上架 Play 的 AAB 以后再开 Gradle。
-7. release、profile 和 x86_64 smoke 三个包在签名前会删掉 `assets/dexopt/baseline.prof` 和 `baseline.profm`，再 `zipalign -P 16`（不能和 `-p` 一起用）并重新签名。debug 包保持 debug 模板原样。原因见下一节。这份删除还没有在 arm64 真机上确认过。
+7. release、debug、profile 和 x86_64 smoke 四个包都是 Godot 原生导出并签名的结果，脚本不再解包、删 baseline profile、zipalign 或重签（v0.1.1 做过，已撤掉，见 [android-v011-launch-crash-rca.md](android-v011-launch-crash-rca.md)）。`tools/release/verify_android_apk.sh` 对导出的文件原样检查：`zipalign -c -P 16 -v 4`、`zipalign -c -v 4`、`apksigner verify --verbose`（v2、v3 都要是 true）、release 模板的 `assets/dexopt/baseline.prof(m)` 还在、`extractNativeLibs` 和 `.so` 的存储方式。Godot 4.7.2 非 Gradle 导出沿用模板的压缩方式，`lib/*.so` 是 DEFLATE、`extractNativeLibs=true`，由安装器解压，所以 `-P 16` 不需要任何后处理就能过；模板里如果有不压缩的 `.so`，Godot 自己的对齐步骤会补到 16 KB。CI 里还有一步单独对 arm64 release APK 跑这个脚本。只有六份呈现对照包是改过 `_cl_` / `project.binary` 的副本，仍然 `zipalign -P 16` 后重签。
 8. 导出之后 `tools/smoke_exported_menu.sh` 用同一套 Android 排除规则打一个 pck，无头启动，确认主菜单的「开始」可见，并且第 1 关在 7 秒游戏时间里画出士兵和行走僵尸。第一波僵尸在 20 米，4 米/秒要 5 秒才走到。这个检查看的是包里的项目，不是手机上的 `libgodot_android.so`。
 9. Android job 成功后，`emulator` job 在 GitHub 托管的 `ubuntu-24.04` 上用 udev 规则打开 KVM，再用 `reactivecircus/android-emulator-runner` 启动 API 34、`google_apis`、`x86_64` 的模拟器（Pixel 2，1080×1920）。它只安装 artifact `android-emulator-apk` 里**不带后缀**的 x86_64 smoke APK，不安装 swappy / vsync / gles / threads / nosafe / edge 那六份对照包，也不是 `android-apks` 里的正式包。导出时会核对这份 smoke 包的 `assets/_cl_`：含 `--edge_to_edge`，不含 `--fullscreen`，去掉 `--smoke-canvas` 和 `--smoke-present=edge` 之后和 arm64 正式包的启动参数一致。安装后 `primaryCpuAbi` 必须是 x86_64，否则 job 失败，避免又走 ARM 翻译。模拟器 GPU 用 `swangle_indirect`，不用 SwiftShader GLES：后者只给 261 个 fragment uniform，Godot 的 `CanvasShaderGLES3` 链接失败，菜单不会画出来。不要在启动前改 `wm size` / `wm density`。安装后的第一次启动还可能收到 `CONFIG_ASSETS_PATHS`，Godot 会在 `!_start_success` 时强制退出；脚本发现进程退出后会 `force-stop`，最多再启动两次。等到 `MENU_READY`、`MENU_ENGINE name=edge`、`MENU_SAFE` 和 `MENU_TOP` 之后，`adb exec-out screencap` 存成 `edge-menu.png`。颜色检查只认这张 screencap，阈值不放宽。探针结束后点击「开始」和「第 1 关」，约 15 秒后再截 `edge-level1.png`。这张图不能仍是主菜单，并且 logcat 里最后一条 `LEVEL1_CENSUS` 的士兵、僵尸、门都要大于 0。`MENU_SAFE` 的 safe_y 和 `MENU_TOP` 的 y 写进 `safe-area.txt`，用来看菜单有没有画进状态栏或挖孔；画进去会记下来，但不放宽颜色检查。应用 logcat 里有 `SCRIPT ERROR` 时 job 失败。错误行在 `logcat-errors.txt`。这些 png 和 txt 上传为 artifact `android-emulator-smoke`。
 
@@ -61,7 +61,7 @@ v0.1.0 的 release APK 在小米 15 Pro（Android 16，Adreno 830）上只画出
 
 Godot 4.7 的 Android 模板用 Android Gradle Plugin 8.6 编出来，release 变体自带这份 baseline profile。非 Gradle 导出没有开关可以关掉它，预设里也没有对应项。ART 只给**不可调试**的安装应用这份 profile；debug 包是 debuggable，所以根本不会装上它。这和「只有 release 包丢菜单」对得上，但还没有在 arm64 真机上确认。
 
-`tools/release/export_android.sh` 在 `--export-release` 之后删掉这些 profile 条目和旧签名，按 16 KB 页对齐重新打包，再用同一次导出的 keystore 签名。正式包仍然用 release 模板的 so，不把 debug so 换进去。debug 包不改。x86_64 smoke 包同样删掉 profile。在真机确认之前，不要把这次删除写成已经修好菜单。
+v0.1.1 的 `tools/release/export_android.sh` 曾在 `--export-release` 之后删掉这些 profile 条目和旧签名，按 16 KB 页对齐重新打包再签名。v0.1.1 在同一台手机上启动闪退之后，这一步已经撤掉，正式包恢复成 Godot 原生签名的 APK，baseline profile 保留。排查结论见 [android-v011-launch-crash-rca.md](android-v011-launch-crash-rca.md)。
 
 GitHub 上的 x86_64 模拟器不能代替这次确认。同一轮里，debug 模板和已经去掉 baseline profile 的 arm64 release 模板，在 ARM 翻译下都只画出 3D，`MENU_READY` 和按钮布局也一样。所以那次模拟器结果说明不了小米真机上的菜单问题。
 
@@ -114,7 +114,7 @@ swappy、gles、threads 往 `project.binary` 追加的键在设备上解码失�
 
 查过 Godot 4.7 的 issue，没有一条对得上「release 模板在 Adreno 上只画 3D、不画 2D，debug 模板正常」。能对上 Adreno 的报告是 Vulkan / Mobile 渲染器的花屏或几何丢失（例如 [#115217](https://github.com/godotengine/godot/issues/115217)、[#120299](https://github.com/godotengine/godot/issues/120299)）。本工程桌面和手机都是 Compatibility（`gl_compatibility`），shader baker 也关着。字体和 text server 在 pck 里，debug 和 release 是同一份，所以不是资源被裁掉。
 
-如果关掉沉浸模式并打开 edge-to-edge 之后，真机仍然只有 3D，剩下的差别就是 release 的 `libgodot_android.so`（优化和裁剪过的原生库）。那就要换自定义 release 模板，不是再改 pck。baseline profile 的删除还是留着，它仍然没有单独在 arm64 真机上确认过。
+如果关掉沉浸模式并打开 edge-to-edge 之后，真机仍然只有 3D，剩下的差别就是 release 的 `libgodot_android.so`（优化和裁剪过的原生库）。那就要换自定义 release 模板，不是再改 pck。
 
 签名：
 
