@@ -83,7 +83,18 @@ func begin_level(level_index: int) -> void:
 	zero_gameplay_time = -1.0
 	results_gameplay_time = -1.0
 	_hide_screens()
+	var t0 := Time.get_ticks_msec()
 	host.start_level(level_index, profile.attack_level)
+	if _wants_canvas_probe():
+		_report_level_start(Time.get_ticks_msec() - t0, t0)
+
+
+## CI smoke APK only. Shader compiles for the crowd now land on the first level
+## frame instead of the menu, so the emulator log says how long that frame took.
+func _report_level_start(setup_ms: int, t0: int) -> void:
+	print("LEVEL_START setup_ms=%d" % setup_ms)
+	await RenderingServer.frame_post_draw
+	print("LEVEL_FIRST_FRAME ms=%d" % (Time.get_ticks_msec() - t0))
 
 
 func _present(result: RunResult, now: float) -> void:
