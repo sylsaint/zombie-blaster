@@ -5,6 +5,10 @@ extends CanvasLayer
 
 
 const DEFAULT_SAVE := "user://save.json"
+const WALKER_VAT_TEXTURES := [
+	"res://assets/models/anim/enm_walker_vat.png",
+	"res://assets/models/anim/enm_walker_lod1_vat.png",
+]
 
 var save_path: String = DEFAULT_SAVE
 var store: SaveStore
@@ -188,6 +192,15 @@ func _run_exported_smoke() -> void:
 		get_tree().quit(1)
 		return
 	print("SMOKE_MENU_OK")
+	if host == null or host.menu_squad == null or not host.menu_squad.visible:
+		push_error("exported smoke: menu squad is not visible")
+		get_tree().quit(1)
+		return
+	if host.crowd != null or _walker_vat_cached():
+		push_error("exported smoke: the menu built CrowdView or loaded the walker VAT")
+		get_tree().quit(1)
+		return
+	print("SMOKE_MENU_NO_VAT_OK")
 	play.pressed.emit()
 	var level_button: Button = null
 	if select_view != null:
@@ -199,6 +212,10 @@ func _run_exported_smoke() -> void:
 	level_button.pressed.emit()
 	if host == null or host.session == null or host.crowd == null:
 		push_error("exported smoke: level 1 did not start")
+		get_tree().quit(1)
+		return
+	if not _walker_vat_cached():
+		push_error("exported smoke: level 1 did not load the walker VAT")
 		get_tree().quit(1)
 		return
 	var clock := get_node_or_null("/root/GameClock")
@@ -222,6 +239,13 @@ func _run_exported_smoke() -> void:
 		return
 	print("SMOKE_LEVEL1_OK")
 	get_tree().quit(0)
+
+
+func _walker_vat_cached() -> bool:
+	for path in WALKER_VAT_TEXTURES:
+		if ResourceLoader.has_cached(path):
+			return true
+	return false
 
 
 func _visible_instances(node: MultiMeshInstance3D) -> int:

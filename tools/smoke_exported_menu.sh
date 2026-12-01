@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Export the Android preset to a pck and boot it headless.
-# Asserts the main menu is visible and level 1 spawns soldiers and walkers.
+# Asserts the main menu is visible without CrowdView or the walker VAT loaded,
+# and that level 1 spawns soldiers and walkers.
 # This checks the packed project. It does not execute libgodot_android.so.
 set -euo pipefail
 
@@ -43,6 +44,11 @@ fi
 
 if ! grep -q "^SMOKE_MENU_OK$" "$log"; then
   echo "Exported pack did not show the main menu." >&2
+  exit 1
+fi
+
+if ! grep -q "^SMOKE_MENU_NO_VAT_OK$" "$log"; then
+  echo "Exported pack built CrowdView or loaded the walker VAT on the menu." >&2
   exit 1
 fi
 

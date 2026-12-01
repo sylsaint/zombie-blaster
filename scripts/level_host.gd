@@ -6,10 +6,17 @@ extends Node
 ##
 ## The fight itself is the existing CombatSim. This node only presents it:
 ## CrowdView (the stress-scene MultiMeshes), GateView, and the chase camera.
+##
+## The menu never builds CrowdView. Its 5 idle soldiers are plain MeshInstance3D
+## nodes on a StandardMaterial3D, so no crowd or VAT shader compiles and no VAT
+## texture uploads until the first start_level.
 
 
 const RAIL_X := 3.75
 const MENU_SQUAD := 5
+const MENU_PALETTE := "res://assets/textures/palette.png"
+const MENU_BLOB_SHADER := "res://assets/vfx/blob_shadow.gdshader"
+const MENU_BLOB_SIZE := 1.12
 
 var levels: Array[LevelData] = []
 var session: LevelSession
@@ -17,6 +24,7 @@ var boss_view: BossView
 var crowd: CrowdView
 var gates: GateView
 var gate_groups: Array = []
+var menu_squad: Node3D
 var _running: bool = false
 var _menu_lane: bool = false
 var _menu_present_queued: bool = false
@@ -45,7 +53,6 @@ func present_menu_lane() -> void:
 	_menu_present_queued = false
 	_menu_lane = true
 	_hide_placeholder()
-	_ensure_views()
 	if boss_view != null and is_instance_valid(boss_view):
 		boss_view.queue_free()
 		boss_view = null
@@ -53,12 +60,17 @@ func present_menu_lane() -> void:
 		gates.build([])
 	if crowd != null:
 		crowd.clear_draws()
+	_ensure_menu_squad()
+	if menu_squad != null:
+		menu_squad.visible = true
 	_restore_menu_frame()
 	_sync_menu_squad()
 
 
 func start_level(level_index: int, meta_attack_levels: int = 0) -> void:
 	_menu_lane = false
+	if menu_squad != null and is_instance_valid(menu_squad):
+		menu_squad.visible = false
 	if boss_view != null and is_instance_valid(boss_view):
 		boss_view.queue_free()
 	boss_view = null
@@ -153,10 +165,69 @@ func _present_gates(level: LevelData) -> void:
 		gates.build(gate_groups)
 
 
-func _sync_menu_squad() -> void:
-	if crowd == null:
+func _ensure_menu_squad() -> void:
+	if menu_squad != null and is_instance_valid(menu_squad) and menu_squad.is_inside_tree():
 		return
-	crowd.show_idle_squad(_menu_points())
+	var parent := get_parent()
+	if parent == null:
+		return
+	if menu_squad != null and is_instance_valid(menu_squad):
+		menu_squad.free()
+	menu_squad = Node3D.new()
+	menu_squad.name = "MenuSquad"
+	parent.add_child(menu_squad)
+	if not menu_squad.is_inside_tree():
+		menu_squad.free()
+		menu_squad = null
+		return
+	var body_mesh := SoldierVisuals.body_mesh(1)
+	var weapon_mesh := SoldierVisuals.weapon_mesh(1)
+	var mat := _menu_soldier_material()
+	var blob_mesh := QuadMesh.new()
+	blob_mesh.size = Vector2(MENU_BLOB_SIZE, MENU_BLOB_SIZE)
+	blob_mesh.orientation = PlaneMesh.FACE_Y
+	var blob_mat := ShaderMaterial.new()
+	blob_mat.shader = load(MENU_BLOB_SHADER)
+	for i in MENU_SQUAD:
+		var soldier := Node3D.new()
+		soldier.name = "Soldier%d" % i
+		menu_squad.add_child(soldier)
+		_add_menu_mesh(soldier, "SoldierBody", body_mesh, mat, Vector3.ZERO)
+		_add_menu_mesh(soldier, "SoldierWeapon", weapon_mesh, mat, Vector3.ZERO)
+		_add_menu_mesh(soldier, "SoldierBlob", blob_mesh, blob_mat, Vector3(0.0, 0.04, 0.0))
+
+
+func _menu_soldier_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	if ResourceLoader.exists(MENU_PALETTE):
+		mat.albedo_texture = load(MENU_PALETTE)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.roughness = 1.0
+	return mat
+
+
+func _add_menu_mesh(soldier: Node3D, node_name: String, mesh: Mesh, mat: Material, offset: Vector3) -> void:
+	var inst := MeshInstance3D.new()
+	inst.name = node_name
+	inst.mesh = mesh
+	inst.material_override = mat
+	inst.position = offset
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	soldier.add_child(inst)
+
+
+func _sync_menu_squad() -> void:
+	if menu_squad == null or not is_instance_valid(menu_squad):
+		return
+	var points := _menu_points()
+	var i := 0
+	for soldier in menu_squad.get_children():
+		if i >= points.size():
+			break
+		(soldier as Node3D).position = points[i]
+		i += 1
 
 
 ## The title panel covers the middle of the lane. The outer soldiers stand in the
