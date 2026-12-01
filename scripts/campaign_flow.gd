@@ -5,6 +5,10 @@ extends CanvasLayer
 
 
 const DEFAULT_SAVE := "user://save.json"
+const WALKER_VAT_TEXTURES := [
+	"res://assets/models/anim/enm_walker_vat.png",
+	"res://assets/models/anim/enm_walker_lod1_vat.png",
+]
 
 var save_path: String = DEFAULT_SAVE
 var store: SaveStore
@@ -79,7 +83,18 @@ func begin_level(level_index: int) -> void:
 	zero_gameplay_time = -1.0
 	results_gameplay_time = -1.0
 	_hide_screens()
+	var t0 := Time.get_ticks_msec()
 	host.start_level(level_index, profile.attack_level)
+	if _wants_canvas_probe():
+		_report_level_start(Time.get_ticks_msec() - t0, t0)
+
+
+## CI smoke APK only. Shader compiles for the crowd now land on the first level
+## frame instead of the menu, so the emulator log says how long that frame took.
+func _report_level_start(setup_ms: int, t0: int) -> void:
+	print("LEVEL_START setup_ms=%d" % setup_ms)
+	await RenderingServer.frame_post_draw
+	print("LEVEL_FIRST_FRAME ms=%d" % (Time.get_ticks_msec() - t0))
 
 
 func _present(result: RunResult, now: float) -> void:
@@ -188,6 +203,15 @@ func _run_exported_smoke() -> void:
 		get_tree().quit(1)
 		return
 	print("SMOKE_MENU_OK")
+	if host == null or host.menu_squad == null or not host.menu_squad.visible:
+		push_error("exported smoke: menu squad is not visible")
+		get_tree().quit(1)
+		return
+	if host.crowd != null or _walker_vat_cached():
+		push_error("exported smoke: the menu built CrowdView or loaded the walker VAT")
+		get_tree().quit(1)
+		return
+	print("SMOKE_MENU_NO_VAT_OK")
 	play.pressed.emit()
 	var level_button: Button = null
 	if select_view != null:
@@ -199,6 +223,10 @@ func _run_exported_smoke() -> void:
 	level_button.pressed.emit()
 	if host == null or host.session == null or host.crowd == null:
 		push_error("exported smoke: level 1 did not start")
+		get_tree().quit(1)
+		return
+	if not _walker_vat_cached():
+		push_error("exported smoke: level 1 did not load the walker VAT")
 		get_tree().quit(1)
 		return
 	var clock := get_node_or_null("/root/GameClock")
@@ -222,6 +250,13 @@ func _run_exported_smoke() -> void:
 		return
 	print("SMOKE_LEVEL1_OK")
 	get_tree().quit(0)
+
+
+func _walker_vat_cached() -> bool:
+	for path in WALKER_VAT_TEXTURES:
+		if ResourceLoader.has_cached(path):
+			return true
+	return false
 
 
 func _visible_instances(node: MultiMeshInstance3D) -> int:

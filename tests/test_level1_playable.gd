@@ -21,16 +21,60 @@ func test_menu_hides_the_greybox_capsule() -> void:
 	var host := main.get_node("LevelHost") as LevelHost
 	assert_false(host.running())
 	assert_null(host.session)
-	var crowd := host.crowd
-	assert_not_null(crowd, "menu lane has no squad view")
-	assert_eq(crowd.squad_body_mm.multimesh.visible_instance_count, LevelHost.MENU_SQUAD)
-	assert_eq(crowd.squad_weapon_mm.multimesh.visible_instance_count, LevelHost.MENU_SQUAD)
 	assert_true(ResourceLoader.exists(SoldierVisuals.body_path(1)))
 	assert_true(ResourceLoader.exists(SoldierVisuals.weapon_path(1)))
-	assert_eq(crowd.squad_body_mm.multimesh.mesh, SoldierVisuals.body_mesh(1))
-	assert_eq(crowd.squad_weapon_mm.multimesh.mesh, SoldierVisuals.weapon_mesh(1))
-	assert_false(crowd.squad_body_mm.multimesh.mesh is PrimitiveMesh)
-	assert_false(crowd.squad_weapon_mm.multimesh.mesh is PrimitiveMesh)
+	var squad := host.menu_squad
+	assert_not_null(squad, "menu lane has no idle squad")
+	assert_true(squad.visible)
+	assert_eq(squad.get_child_count(), LevelHost.MENU_SQUAD)
+	for soldier in squad.get_children():
+		var body := soldier.get_node("SoldierBody") as MeshInstance3D
+		var weapon := soldier.get_node("SoldierWeapon") as MeshInstance3D
+		assert_true(body.is_visible_in_tree())
+		assert_true(weapon.is_visible_in_tree())
+		assert_eq(body.mesh, SoldierVisuals.body_mesh(1))
+		assert_eq(weapon.mesh, SoldierVisuals.weapon_mesh(1))
+		assert_false(body.mesh is PrimitiveMesh)
+		assert_false(weapon.mesh is PrimitiveMesh)
+		assert_true(body.material_override is StandardMaterial3D)
+		assert_true(weapon.material_override is StandardMaterial3D)
+
+
+## Android release crash fix: the menu must not build CrowdView. CrowdView.setup
+## compiles the crowd/toon/outline VAT shaders and uploads the walker VAT textures.
+func test_menu_does_not_build_crowd_or_vat() -> void:
+	var packed := load("res://scenes/main.tscn") as PackedScene
+	var main := packed.instantiate()
+	add_child_autofree(main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var host := main.get_node("LevelHost") as LevelHost
+	assert_null(host.crowd, "menu built CrowdView")
+	assert_null(main.get_node_or_null("Crowd"))
+	assert_eq(main.find_children("*", "MultiMeshInstance3D", true, false).size(), 0)
+	for node in main.find_children("*", "GeometryInstance3D", true, false):
+		var geo := node as GeometryInstance3D
+		_assert_no_vat_material(geo.material_override, geo.name)
+		if geo is MeshInstance3D and (geo as MeshInstance3D).mesh != null:
+			var mesh := (geo as MeshInstance3D).mesh
+			for s in mesh.get_surface_count():
+				_assert_no_vat_material((geo as MeshInstance3D).get_active_material(s), geo.name)
+	var play := main.get_node("UI/MainMenu").get_node("%Play") as Button
+	play.pressed.emit()
+	var level_button := main.get_node("UI/LevelSelect").get_node("%Level1") as Button
+	level_button.pressed.emit()
+	assert_not_null(host.crowd, "level 1 did not build CrowdView")
+	assert_false(host.menu_squad.visible, "menu squad still drawn in the level")
+
+
+func _assert_no_vat_material(mat: Material, where: String) -> void:
+	if not (mat is ShaderMaterial):
+		return
+	var shader := (mat as ShaderMaterial).shader
+	if shader == null:
+		return
+	assert_false(shader.code.contains("vat_sample.gdshaderinc"), "%s uses a VAT shader" % where)
+	assert_false(shader.code.contains("vat_positions"), "%s uses a VAT shader" % where)
 
 
 func _assert_no_visible_greybox(node: Node) -> void:

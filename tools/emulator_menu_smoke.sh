@@ -261,8 +261,14 @@ if [[ "$menu_ready" -eq 1 ]]; then
   fi
   sleep 1
   apply_layout_tap level "$level_x" "$level_y"
-  note "waiting 15s for level 1"
+  # CrowdView is built on level entry, so the first level frame compiles the
+  # crowd, outline, and gate shaders. On swangle that one frame takes about
+  # 10 s, and walkers reach the census at about 15 s of gameplay time. Wait
+  # for them (bounded) instead of a fixed sleep.
+  note "waiting for level 1 walkers (up to 105s)"
   sleep 15
+  wait_for_marker "LEVEL1_CENSUS soldiers=[1-9][0-9]* walkers=[1-9]" 90 || true
+  grep -a -oE "LEVEL_(START setup_ms|FIRST_FRAME ms)=[0-9]+" "$out/logcat-live.txt" | tee "$out/level-start.txt" || true
 fi
 
 capture_screen "$out/edge-level1.png" || true

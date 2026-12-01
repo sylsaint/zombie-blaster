@@ -7,6 +7,7 @@
 # keystore so they can be installed. When all three secrets are set, they
 # use that keystore instead. The debug APK always uses the debug keystore.
 # The profile APK is a separate package and is not a Play release.
+# Those four APKs are left exactly as Godot exported and signed them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -131,52 +132,19 @@ if [[ -z "$aapt" || -z "$apksigner" || -z "$zipalign" ]]; then
   exit 1
 fi
 
-# The release template's baseline profile is the only extra payload versus the
-# debug APK besides libgodot_android.so. ART applies it on non-debuggable
-# installs. Strip it from every release-template APK and sign again.
-strip_baseline_profile() {
-  local apk="$1" ks="$2" alias="$3" pass="$4"
-  local work aligned
-  work="$(mktemp -d)"
-  aligned="$work/aligned.apk"
-  note "Removing baseline profile from $(basename "$apk")"
-  python3 "$ROOT/tools/release/strip_baseline_profile.py" "$apk" "$work/stripped.apk"
-  # -P 16 keeps uncompressed .so files loadable on 16 KB page devices (Android 15+).
-  # Build-tools 35+ reject combining -P with -p. -h is not a real flag, so read the
-  # usage text from the error output instead of treating a non-zero status as failure.
-  local align_help
-  align_help="$("$zipalign" -h 2>&1 || true)"
-  if grep -q -- '-P ' <<<"$align_help"; then
-    "$zipalign" -P 16 -f 4 "$work/stripped.apk" "$aligned"
-  else
-    "$zipalign" -f -p 4 "$work/stripped.apk" "$aligned"
-  fi
-  APKSIGNER_PASS="$pass" "$apksigner" sign \
-    --ks "$ks" \
-    --ks-key-alias "$alias" \
-    --ks-pass env:APKSIGNER_PASS \
-    --key-pass env:APKSIGNER_PASS \
-    --out "$work/signed.apk" \
-    "$aligned"
-  mv "$work/signed.apk" "$apk"
-  rm -rf "$work"
-  if zipinfo -1 "$apk" | grep -E '(^|/)(baseline|startup)\.profm?$'; then
-    echo "$apk still contains a baseline profile after stripping" >&2
-    exit 1
-  fi
-}
-
+# Release, debug, profile, and the x86_64 smoke APK are Godot's native signed
+# export, byte for byte. Do not unzip, strip, zipalign, or re-sign them here:
+# v0.1.1 did that to remove the baseline profile, and it is no longer done.
+# verify_android_apk.sh checks alignment and signatures on the files as exported.
 export_one release "Android" "$release_apk" "$release_ks" "$release_alias" "$release_pass"
 export_one debug "Android" "$debug_apk" "$debug_ks" "$debug_alias" "$debug_pass"
-strip_baseline_profile "$release_apk" "$release_ks" "$release_alias" "$release_pass"
 
 profile_apk="$ROOT/build/profile/zombie-blaster-${tag}-android-profile.apk"
 mkdir -p "$(dirname "$profile_apk")"
 # Release template, not debug, so on-device frame times match the 30 fps target.
 export_one release "Android Profile" "$profile_apk" "$release_ks" "$release_alias" "$release_pass"
-strip_baseline_profile "$profile_apk" "$release_ks" "$release_alias" "$release_pass"
 
-# Same Android preset, keystore, and baseline strip as the phone APK. The only
+# Same Android preset and keystore as the phone APK. The only
 # difference is the architecture, and that edit stays in this working copy.
 # The EXIT trap restores export_presets.cfg, so the committed preset stays arm64.
 smoke_apk="$ROOT/build/smoke/zombie-blaster-${tag}-android-smoke-x86_64.apk"
@@ -230,8 +198,9 @@ if "architectures/arm64-v8a=true" not in rest or "architectures/x86_64=false" no
 PY
 note "Exporting the CI-only x86_64 smoke APK. build/release stays arm64-only."
 export_one release "Android" "$smoke_apk" "$release_ks" "$release_alias" "$release_pass"
-strip_baseline_profile "$smoke_apk" "$release_ks" "$release_alias" "$release_pass"
 
+# Only for the presentation variants below. They are patched copies of the
+# smoke APK, so their old signature is invalid and they must be signed again.
 align_and_sign() {
   local src="$1" dest="$2" ks="$3" alias="$4" pass="$5"
   local work aligned
@@ -393,6 +362,11 @@ assert_project_data_packed "$smoke_apk" game
 for variant_apk in "${smoke_variants[@]}"; do
   assert_project_data_packed "$variant_apk" game
 done
+verify_native="$ROOT/tools/release/verify_android_apk.sh"
+"$verify_native" --abi arm64-v8a --baseline-profile "$release_apk"
+"$verify_native" --abi arm64-v8a --baseline-profile "$profile_apk"
+"$verify_native" --abi arm64-v8a "$debug_apk"
+"$verify_native" --abi x86_64 --baseline-profile "$smoke_apk"
 note "Android export finished: $release_apk"
 note "Android export finished: $debug_apk"
 note "Android export finished: $profile_apk"
