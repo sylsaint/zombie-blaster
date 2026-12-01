@@ -1,7 +1,7 @@
 class_name VatClipset
 extends RefCounted
-## zb-vat-1 clip table loaded from assets/models/anim/<mesh>_vat.json.
-## A missing json or EXR means the mesh stays on the static rest pose.
+## zb-vat-2 clip table loaded from assets/models/anim/<mesh>_vat.json.
+## A missing json, PNG, or offset range means the mesh stays on the static rest pose.
 
 
 const CLIP_WALK := 0
@@ -27,6 +27,8 @@ var walk_loop: bool = true
 var hit_loop: bool = false
 var death_loop: bool = false
 var anim_aabb: AABB = AABB()
+var offset_min: Vector3 = Vector3.ZERO
+var offset_max: Vector3 = Vector3.ZERO
 
 static var _walker: VatClipset
 
@@ -55,8 +57,12 @@ static func for_model(mesh_path: String) -> VatClipset:
 	var clips: Dictionary = data.get("clips", {})
 	if not clips.has("walk") or not clips.has("hit") or not clips.has("death"):
 		return null
+	if not _is_vec3(data.get("offset_min")) or not _is_vec3(data.get("offset_max")):
+		return null
 	var clip := VatClipset.new()
 	clip.texture = tex
+	clip.offset_min = _vec3(data["offset_min"])
+	clip.offset_max = _vec3(data["offset_max"])
 	clip.width = int(data.get("width", 0))
 	clip.height = int(data.get("height", 0))
 	clip.rows_per_frame = maxi(int(data.get("rows_per_frame", 1)), 1)
@@ -119,6 +125,8 @@ func padded_aabb() -> AABB:
 func apply_to(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("vat_enabled", 1.0)
 	mat.set_shader_parameter("vat_positions", texture)
+	mat.set_shader_parameter("vat_offset_min", offset_min)
+	mat.set_shader_parameter("vat_offset_max", offset_max)
 	mat.set_shader_parameter("vat_rows_per_frame", float(rows_per_frame))
 	mat.set_shader_parameter("vat_clip_row", PackedFloat32Array([walk_start, hit_start, death_start]))
 	mat.set_shader_parameter("vat_clip_count", PackedFloat32Array([walk_count, hit_count, death_count]))
@@ -144,6 +152,15 @@ static func _loop(entry: Variant, fallback: bool) -> bool:
 	if not body.has("loop"):
 		return fallback
 	return body["loop"] == true
+
+
+static func _is_vec3(entry: Variant) -> bool:
+	return typeof(entry) == TYPE_ARRAY and (entry as Array).size() == 3
+
+
+static func _vec3(entry: Variant) -> Vector3:
+	var a: Array = entry
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
 
 
 static func _aabb(entry: Variant) -> AABB:

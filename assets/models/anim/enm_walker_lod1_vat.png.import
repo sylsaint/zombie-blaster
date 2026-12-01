@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d2uwobf31p70o"
-path="res://.godot/imported/enm_walker_vat.exr-c0d2783237c3caae519819152c0e4967.ctex"
+uid="uid://crdi0bgqu862b"
+path="res://.godot/imported/enm_walker_lod1_vat.png-628a25f59a83bdaccbc2e2e2a6822c4a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/anim/enm_walker_vat.exr"
-dest_files=["res://.godot/imported/enm_walker_vat.exr-c0d2783237c3caae519819152c0e4967.ctex"]
+source_file="res://assets/models/anim/enm_walker_lod1_vat.png"
+dest_files=["res://.godot/imported/enm_walker_lod1_vat.png-628a25f59a83bdaccbc2e2e2a6822c4a.ctex"]
 
 [params]
 

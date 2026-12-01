@@ -1,4 +1,4 @@
-# 顶点动画贴图（VAT）格式 zb-vat-1
+# 顶点动画贴图（VAT）格式 zb-vat-2
 
 > 状态：v1，2026-10-09。格式和技术负责人约定，样张只做了行走僵尸 `enm_walker` + `enm_walker_lod1`。
 > 烘焙：`tools/art/bake_vat.py`；校验：`tools/art/verify_vat.py`、`tools/art/verify_glb.py`；预览：`tools/art/render_vat_preview.py` → `docs/art/samples/sample_walker_vat.png`。
@@ -11,7 +11,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | `assets/models/<名字>.glb` | 原模型，**原地**多写一套 `TEXCOORD_1`（Godot 里叫 UV2）。其他数据逐字节不变：位置、平面法线、调色板 UV0、索引、顶点顺序、单一材质 `mat_palette`，仍然没有 `COLOR_n` |
-| `assets/models/anim/<名字>_vat.exr` | 动画贴图，OpenEXR，RGBA 半精度浮点（RGBA16F），ZIP 无损压缩 |
+| `assets/models/anim/<名字>_vat.png` | 动画贴图，线性 RGBA8 PNG（zb-vat-2，见第 7 节）。zb-vat-1 的 RGBA16F EXR 已删除 |
 | `assets/models/anim/<名字>_vat.json` | 附带说明：贴图路径、宽高、fps、动作表、包围盒等 |
 
 骨骼和动作的源文件保存在 `tools/art/vat_rigs/<名字>.blend`（目录里放了 `.gdignore`，Godot 不会导入）。
@@ -32,9 +32,9 @@
 
 ```json
 {
-  "format": "zb-vat-1",
+  "format": "zb-vat-2",
   "model": "assets/models/enm_walker.glb",
-  "texture": "assets/models/anim/enm_walker_vat.exr",
+  "texture": "assets/models/anim/enm_walker_vat.png",
   "width": 267, "height": 48, "rows_per_frame": 1, "fps": 30,
   "clips": {
     "walk":  {"start_row": 0,  "frame_count": 24, "loop": true},
@@ -65,7 +65,7 @@
 
 ## 5. Godot 端（Compatibility / GLES3）
 
-**EXR 导入**：`compress/mode = Lossless`，`mipmaps/generate = false`，`process/hdr_clamp_exposure = false`，`detect_3d/compress_to = Disabled`。导入后确认格式是 `Image.FORMAT_RGBAH`（不能被转成 VRAM 压缩或 8 位）。
+**EXR 导入（zb-vat-1，已作废，见第 7 节的 PNG 导入设置）**：`compress/mode = Lossless`，`mipmaps/generate = false`，`process/hdr_clamp_exposure = false`，`detect_3d/compress_to = Disabled`。导入后确认格式是 `Image.FORMAT_RGBAH`（不能被转成 VRAM 压缩或 8 位）。
 
 **glb 导入**：`meshes/light_baking` 不能选 Static Lightmaps（会重新生成 UV2，把列号覆盖掉）；`meshes/generate_lods = false`（LOD1 是手做的）；建议 `meshes/force_disable_compression = true`（压缩后 UV2 是 16 位定点数，精度其实也够，关掉压缩只是保险）。导入时引擎可能会合并顶点或重新排序，这不影响结果，因为列号写在 UV2 里。
 
@@ -93,7 +93,7 @@ void fragment() {
 - 帧间插值可选：取 `frame` 和 `frame + 1`（循环动作取模，非循环动作停在最后一帧）两次 `texelFetch`，再 `mix`。
 - 切换动作时姿势会跳：walk 的任意一帧都不等于 hit 的第 0 帧。要平滑的话，用两套行号做 2–3 帧交叉淡化；不做也可以接受，因为受击本来就是一个突然的动作。
 - 凡是画这个网格的 pass（描边外壳等）都要加同样的 VAT 位移。注意：引擎导入时写进顶点色的平滑描边法线是**静止姿势**的方向，部件转得厉害时（比如 death 仰躺 90°）挤出方向会偏，需要程序评估一下描边效果。
-- 精度：半精度浮点在 1–2 米之间的步长约 1 毫米。death 最大位移约 2.2 米，重建误差 < 1 毫米。
+- 精度（zb-vat-1 EXR）：半精度浮点在 1–2 米之间的步长约 1 毫米。zb-vat-2 RGBA8 的误差见第 7 节（≤ 4.76 毫米）。
 
 ## 6. 烘焙流程（`tools/art/bake_vat.py`）
 
@@ -112,3 +112,22 @@ python3 tools/art/render_vat_preview.py enm_walker
 5. `verify_vat.py` 独立校验：用 numpy 读 glb，用 Blender 自带的读图器解码 EXR（并和 OpenImageIO 的结果对比），打开保存的 .blend 求值，再按三角形角点逐一比较“glb 位置 + 按 UV2 取出的位移”和 Blender 的结果。
 
 **以后加模型**：在 `RIGS` 里加一项，写上枢轴和胶囊坐标（用 Blender 坐标：x 向右、y 向前、z 向上），选 `clipset`，设 `amp`（动作幅度）、`reach`（前伸限制）和 `ground_ref`（LOD 共用哪个模型的落地数据）。士兵、快跑者、精英还要配各自的动作集（士兵是跑和射击，不是僵尸走）。Boss 用 `clipset: "boss"`，多一个循环的 `stun` 动作（向前弯腰、头垂下、手臂下垂、慢慢晃）；配置里加 `"mesh_bone": {"weakpoint": "torso"}`。两个网格对象共用一张贴图，列号在两个网格之间连续编号，所以 UV2 也写在两个网格上。
+
+## 7. v2 变更（zb-vat-2，RGBA8 PNG，安卓 GLES3 兼容）
+
+> 2026-12-02：为规避高通 Adreno 显卡在 Compatibility（GLES3）下顶点阶段采样 RGBA16F EXR 闪退的问题，动画贴图统一改为线性 **RGBA8 PNG**（无损、不写 sRGB/gAMA 块），格式版本号升为 `zb-vat-2`。
+
+- **编码**：逐轴把位移从 `[offset_min, offset_max]` 线性映射到 `[0, 255]`（四舍五入），A 通道固定 255。
+- **JSON 新增字段**：`offset_min`（`[x, y, z]`，米）、`offset_max`（`[x, y, z]`，米）；`texture` 改为 `assets/models/anim/<名字>_vat.png`。
+- **Godot 导入设置**：`compress/mode = 0`（Lossless），`mipmaps/generate = false`，`detect_3d/compress_to = 0`（Disabled），shader 里 `vat_positions` **不要**加 `source_color`（保持线性采样，`filter_nearest, repeat_disable`）。
+- **Shader 解码**（`vat_sample.gdshaderinc`）：
+  ```glsl
+  uniform vec3 vat_offset_min = vec3(0.0);
+  uniform vec3 vat_offset_max = vec3(0.0);
+  // texelFetch 返回 [0, 1] 线性值
+  vec3 raw = texelFetch(vat_positions, ivec2(col, row), 0).rgb;
+  return mix(vat_offset_min, vat_offset_max, raw);
+  ```
+- **实测范围与量化误差**：
+  - `enm_walker_vat.png`（267×48，24 KB）：`offset_min = [-0.208862, -1.371094, -0.195435]`，`offset_max = [0.305664, 0.689453, 2.142578]`，最大重建误差 4.58 mm（X 1.01 mm / Y 4.04 mm / Z 4.58 mm）。
+  - `enm_walker_lod1_vat.png`（116×48，11 KB）：`offset_min = [-0.177246, -1.447266, -0.197144]`，`offset_max = [0.330566, 0.593262, 2.230469]`，最大重建误差 4.76 mm（X 1.00 mm / Y 4.00 mm / Z 4.76 mm）。
