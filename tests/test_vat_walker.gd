@@ -50,6 +50,9 @@ func test_png_imports_as_lossless_linear_rgba8() -> void:
 		assert_true(import_text.contains("mipmaps/generate=false"), path)
 		assert_true(import_text.contains("detect_3d/compress_to=0"), path)
 		assert_true(import_text.contains("\"vram_texture\": false"), path)
+		var source := Image.load_from_file(ProjectSettings.globalize_path(path))
+		source.convert(Image.FORMAT_RGBA8)
+		assert_eq(image.get_data(), source.get_data(), "%s import is not bit-exact" % path)
 	var vat_src := FileAccess.get_file_as_string("res://assets/vfx/vat_sample.gdshaderinc")
 	var sampler_line := ""
 	for line in vat_src.split("\n"):
