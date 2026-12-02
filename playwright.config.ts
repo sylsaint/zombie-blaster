@@ -18,6 +18,7 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}${BASE_PATH}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    video: process.env.ZB_VIDEO ? { mode: 'on', size: { width: 390, height: 844 } } : 'off',
   },
   projects: [
     {
