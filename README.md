@@ -1,12 +1,12 @@
 # 高速打僵尸
 
-仓库名是 `zombie-blaster`。竖屏手机车道射击：左右拖动小队，穿过给兵或升级武器的门，迎面是尸潮、精英和 Boss。
+仓库名是 `zombie-blaster`。竖屏手机防线肉鸽射击：守住底部的防线，自动射击 + 按住拖动集火，击杀升级三选一，用技能和词条构筑火力，挡住一波波尸潮、精英和 Boss。
 
 现在是浏览器版本：**Three.js + TypeScript + Vite**，部署在 GitHub Pages（合入 `master` 后在 <https://sylsaint.github.io/zombie-blaster/> 试玩）。旧的 Godot 4 工程完整保留在分支 [`archive/godot-v0.1.2`](https://github.com/sylsaint/zombie-blaster/tree/archive/godot-v0.1.2)。
 
-当前进度（Web M1）：第 1 关完整战斗循环。左右拖动小队、自动射击（手枪 → 步枪 → 霰弹枪 → 加特林 → 火箭炮）、6 组门（+ − × ÷ 与武器门）、118 只僵尸和 300 米精英、击杀升级三选一、胜负结算（星级、金币、零件）、本地存档、Web Audio 音效。规则以 `docs/design/` 为准，测试计划见 `docs/qa/web-m1-test-plan.md`。
+当前进度（Plan 2 阶段一）：1000 血防线与 50% 冲击波、自动瞄准最近僵尸、按住拖动准星集火、经验升级三选一（技能栏 4 格）、温压弹 / 干冰弹 / 电磁穿刺三大技能及进阶、齐射 / 连发 / 穿甲 / 分裂与元素词条、精英轮盘、全套打击感（闪白、击退、粒子、伤害数字、震屏、顿帧、连杀升调）、战斗 BGM，第一章第 1 关「城郊公路」和第 2 关「废弃立交」，星级（按防线剩余血量）、失败保底奖励、军械库与本地存档。规则以 `docs/design/` 为准，美术规范见 `docs/art/web-defense-art-spec.md`，测试计划见 `docs/qa/web-m1-test-plan.md`。
 
-自动化调试：地址后加 `?speed=4` 可把游戏时钟加速到 4 倍（1–8），Playwright 用它在 CI 上跑完整一局。
+自动化调试：地址后加 `?speed=4` 可把游戏时钟加速到 4 倍（1–8）。
 
 ## 环境
 
@@ -25,20 +25,21 @@ npm run dev        # 开发服务器，手机连同一 Wi-Fi 可用 Network 地�
 | `npm run build` | 类型检查并打包到 `dist/` |
 | `npm run preview` | 本地预览 `dist/` |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | Vitest 单测（`tests/core/`、`tests/assets/`） |
-| `npm run test:e2e` | Playwright 移动端完整流程（第一次先 `npx playwright install chromium`）。截图 `menu.png` `combat.png` `upgrade.png` `result.png` 在 `test-results/screenshots/` |
+| `npm test` | Vitest 单测（`tests/core/`、`tests/render/`、`tests/assets/`） |
+| `npm run test:e2e` | Playwright 移动端完整流程（第一次先 `npx playwright install chromium`）。截图 `menu.png` `combat-action.png` `upgrade-modal.png` `results.png` 在 `test-results/screenshots/`（可用 `ZB_SHOTS_DIR` 改目录） |
 
 ## 目录
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/core/` | 纯 TypeScript 游戏逻辑：状态机、战斗模拟、门、升级、结算、存档格式（不依赖 three.js 和 DOM） |
-| `src/render/` | Three.js 渲染：公路、门、小队/僵尸/子弹 InstancedMesh、相机 |
-| `src/audio/` | Web Audio 音效（首次触摸解锁、后台静音） |
+| `src/core/` | 纯 TypeScript 游戏逻辑：状态机、防线战斗模拟、技能注册表、词条与选卡、结算、存档格式（不依赖 three.js 和 DOM） |
+| `src/render/` | Three.js 渲染：战场主题、防线、炮手、僵尸/子弹/技能特效 InstancedMesh、粒子、相机；2D Canvas 伤害数字 |
+| `src/audio/` | Web Audio 音效与 BGM（首次触摸解锁、后台暂停） |
 | `src/storage/` | localStorage 存档适配层 |
-| `src/ui/` | HTML/CSS 菜单、HUD、升级弹窗、结算页、触控输入 |
-| `public/assets/` | 模型（`.glb`）、调色板、UI 图标与九宫格、品牌图、字体（`.woff2`）、音效（`.mp3`） |
-| `data/` | 关卡、敌人、武器、技能、阶段表（JSON） |
+| `src/ui/` | HTML/CSS 菜单与选关、HUD、升级弹窗、设置、结算页、拖动瞄准输入 |
+| `src/data/` | 运行时加载 `public/data/` 的 JSON |
+| `public/assets/` | 模型（`.glb`）、调色板、UI 图标与九宫格、品牌图、字体（`.woff2`）、音效与 BGM（`.mp3`） |
+| `public/data/` | 战斗数值、敌人、词条、技能、章节与关卡表（JSON） |
 | `tests/` | Vitest 单测与 Playwright 端到端测试 |
 | `docs/design/` `art/` `qa/` `tech/` | 设计、美术、测试、技术文档 |
 | `tools/art/` | 生成模型与品牌图的 Blender / Pillow 脚本 |
