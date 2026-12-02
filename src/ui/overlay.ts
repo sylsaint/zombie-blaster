@@ -22,6 +22,8 @@ export interface OverlayHandlers {
   onPick(index: number): void;
   onMute(): void;
   onShake(): void;
+  onHaptics(): void;
+  onHapticsTest(): void;
 }
 
 export interface SkillSlot {
@@ -124,6 +126,8 @@ export class Overlay {
     this.on('mute-btn', handlers.onMute);
     this.on('sound-toggle', handlers.onMute);
     this.on('shake-toggle', handlers.onShake);
+    this.on('haptics-toggle', handlers.onHaptics);
+    this.on('haptics-test', handlers.onHapticsTest);
     for (const t of ARMORY_TRACKS) {
       this.armory[t].addEventListener('click', () => handlers.onArmory(t));
     }
@@ -267,6 +271,7 @@ export class Overlay {
     coreBtn.dataset.core = core ?? '';
     this.setMuted(save.settings.muted);
     this.setShake(save.settings.shake);
+    this.setHaptics(save.settings.haptics);
   }
 
   pulseArmory(track: ArmoryTrackId): void {
@@ -381,6 +386,13 @@ export class Overlay {
 
   setShake(shake: boolean): void {
     this.get('shake-toggle').setAttribute('aria-pressed', String(shake));
+  }
+
+  setHaptics(on: boolean): void {
+    this.get('haptics-toggle').setAttribute('aria-pressed', String(on));
+    const test = this.get('haptics-test') as HTMLButtonElement;
+    test.disabled = !on;
+    test.classList.toggle('is-off', !on);
   }
 
   showOffer(offer: Offer): void {

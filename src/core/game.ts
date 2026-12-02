@@ -371,6 +371,12 @@ export class Game {
     }
   }
 
+  setHaptics(haptics: boolean): void {
+    if (this._save.settings.haptics !== haptics) {
+      this.setSave(withSettings(this._save, { haptics }));
+    }
+  }
+
   private setSave(save: SaveData): void {
     this._save = save;
     this.emit({ type: 'save', save });

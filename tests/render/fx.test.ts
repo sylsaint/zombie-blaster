@@ -1,6 +1,6 @@
 import { Material, Vector3, type Object3D } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HIT_FLASH_TIME, HIT_TRAUMA_CAP, SQUASH_TIME } from '../../src/core/sim';
+import { HIT_FLASH_TIME, SQUASH_TIME } from '../../src/core/sim';
 import type { Enemy } from '../../src/core/entities';
 import { EffectsView, SHOCKWAVE_FADE, SHOCKWAVE_GROW, SHOCKWAVE_RADIUS, shockwaveRadius } from '../../src/render/effects-view';
 import { enemyPose, SQUASH } from '../../src/render/enemy-pose';
@@ -9,7 +9,21 @@ import { DAMAGE_NUMBER_LIFE, DamageNumbers, MAX_DAMAGE_NUMBERS, NUMBER_STYLES, n
 import { FOG_RANGE, MENU_RIG, PLAY_RIG, verticalFov } from '../../src/render/game-renderer';
 import { BULLET_COLORS, PALETTE } from '../../src/render/palette';
 import { PARTICLE_POOL, ParticlePool } from '../../src/render/particles';
-import { HIT_STACK_CAP, Shake, TRAUMA_CAP } from '../../src/render/shake';
+import {
+  BOLT_TRAUMA,
+  BOSS_KILL_TRAUMA,
+  ELITE_KILL_TRAUMA,
+  EXPLOSION_TRAUMA,
+  SHAKE_COOLDOWN,
+  SHAKE_KICK_Y,
+  SHAKE_METRES,
+  SHAKE_OMEGA,
+  SHOCKWAVE_TRAUMA,
+  Shake,
+  TRAUMA_CAP,
+  TRAUMA_DECAY,
+  WALL_HIT_TRAUMA,
+} from '../../src/render/shake';
 import { CRITICAL_HZ, wallState, wallTint } from '../../src/render/wall-view';
 import { emptyRun, levelRun, play } from '../helpers/data';
 
@@ -34,40 +48,75 @@ function fakeCtx(): Ctx2D & { texts: string[] } {
   } as unknown as Ctx2D & { texts: string[] };
 }
 
-describe('AC-FX-01 · screen shake', () => {
-  it('trauma is capped at 1 and decays to 0', () => {
+describe('AC-FX-05 · crisp micro shake', () => {
+  it('uses the v0.3.2 bounds and the major-event trauma values', () => {
+    expect(TRAUMA_CAP).toBe(0.45);
+    expect(TRAUMA_DECAY).toBe(3.5);
+    expect(SHAKE_METRES).toBe(0.1);
+    expect(SHAKE_COOLDOWN).toBeCloseTo(0.22);
+    expect(SHAKE_OMEGA).toBeGreaterThanOrEqual(20);
+    expect(SHAKE_OMEGA).toBeLessThanOrEqual(25);
+    expect(EXPLOSION_TRAUMA).toBe(0.15);
+    expect(BOLT_TRAUMA).toBe(0.14);
+    expect(WALL_HIT_TRAUMA).toBe(0.12);
+    expect(ELITE_KILL_TRAUMA).toBe(0.22);
+    expect(BOSS_KILL_TRAUMA).toBe(0.22);
+    expect(SHOCKWAVE_TRAUMA).toBe(0.24);
+  });
+
+  it('raises the peak for a bigger event without restarting, and clamps at 0.45', () => {
     const shake = new Shake();
-    shake.add(0.7);
+    shake.add(WALL_HIT_TRAUMA);
+    shake.add(WALL_HIT_TRAUMA);
+    expect(shake.trauma).toBeCloseTo(WALL_HIT_TRAUMA);
+    shake.add(SHOCKWAVE_TRAUMA);
+    expect(shake.trauma).toBeCloseTo(SHOCKWAVE_TRAUMA);
+    shake.update(1 / 60);
+    const kicked = shake.offset().x;
+    expect(kicked).toBeGreaterThan(0);
+    shake.add(EXPLOSION_TRAUMA);
+    expect(shake.offset().x).toBeCloseTo(kicked);
+    shake.update(SHAKE_COOLDOWN);
+    expect(shake.trauma).toBe(0);
     shake.add(0.9);
     expect(shake.trauma).toBe(TRAUMA_CAP);
-    for (let i = 0; i < 120; i++) {
+    shake.add(0.2);
+    expect(shake.trauma).toBe(TRAUMA_CAP);
+  });
+
+  it('decays a full impulse to 0 within 150 ms and never reverses into a second smear', () => {
+    const shake = new Shake();
+    shake.add(TRAUMA_CAP);
+    const xs: number[] = [];
+    for (let i = 0; i < 9; i++) {
       shake.update(1 / 60);
+      xs.push(shake.offset().x);
     }
     expect(shake.trauma).toBe(0);
+    expect(shake.offset()).toEqual({ x: 0, y: 0 });
+    expect(xs.some((x) => x > 0)).toBe(true);
+    expect(xs.every((x) => x >= -1e-9)).toBe(true);
   });
 
-  it('ordinary hits stack only up to 0.35 and a disabled shake stays at 0', () => {
+  it('kicks with one low-frequency sine and stays at 0 when shake is off', () => {
     const shake = new Shake();
-    shake.addHit(0.1);
-    shake.addHit(0.1);
-    shake.addHit(0.1);
-    shake.addHit(0.1);
-    expect(shake.trauma).toBeCloseTo(HIT_STACK_CAP);
-    expect(HIT_TRAUMA_CAP).toBe(HIT_STACK_CAP);
-    shake.add(0.5);
-    expect(shake.trauma).toBeCloseTo(0.85);
+    shake.add(0.24);
+    expect(shake.offset()).toEqual({ x: 0, y: 0 });
+    shake.update(1 / 60);
+    const trauma = 0.24 - TRAUMA_DECAY / 60;
+    const amp = trauma * trauma * SHAKE_METRES;
+    const kick = Math.sin(SHAKE_OMEGA / 60);
+    expect(shake.offset().x).toBeCloseTo(amp * kick, 8);
+    expect(shake.offset().y).toBeCloseTo(amp * kick * SHAKE_KICK_Y, 8);
+    expect(Math.hypot(shake.offset().x, shake.offset().y)).toBeLessThanOrEqual(TRAUMA_CAP * TRAUMA_CAP * SHAKE_METRES * Math.hypot(1, SHAKE_KICK_Y) + 1e-9);
     shake.enabled = false;
-    expect(shake.offset(1)).toEqual({ x: 0, y: 0 });
-  });
-
-  it('the offset scales with trauma² and is 0 when shake is switched off', () => {
-    const shake = new Shake();
-    shake.add(1);
-    const strong = Math.hypot(...Object.values(shake.offset(0.37)));
-    expect(strong).toBeGreaterThan(0);
-    expect(strong).toBeLessThanOrEqual(0.4 * Math.SQRT2 + 1e-9);
-    shake.enabled = false;
-    expect(shake.offset(0.37)).toEqual({ x: 0, y: 0 });
+    expect(shake.offset()).toEqual({ x: 0, y: 0 });
+    const quiet = new Shake();
+    quiet.enabled = false;
+    quiet.add(0.24);
+    quiet.update(1 / 60);
+    expect(quiet.trauma).toBe(0);
+    expect(quiet.offset()).toEqual({ x: 0, y: 0 });
   });
 });
 

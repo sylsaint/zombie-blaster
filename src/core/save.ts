@@ -25,7 +25,7 @@ export interface SaveData {
   armory: Record<ArmoryTrackId, number>;
   /** 开局核心: skill learned at 0 s, or null. */
   startCore: string | null;
-  settings: { muted: boolean; shake: boolean };
+  settings: { muted: boolean; shake: boolean; haptics: boolean };
 }
 
 export interface LoadedSave {
@@ -44,7 +44,7 @@ export function defaultSave(): SaveData {
     levels: {},
     armory: { gun: 0, wall: 0, crit: 0 },
     startCore: null,
-    settings: { muted: false, shake: true },
+    settings: { muted: false, shake: true, haptics: true },
   };
 }
 
@@ -93,10 +93,13 @@ export function validateSave(value: unknown): SaveData | null {
     }
     armory[track] = level;
   }
-  const { muted, shake } = value.settings;
-  if (typeof muted !== 'boolean' || typeof shake !== 'boolean') {
+  const { muted } = value.settings;
+  if (typeof muted !== 'boolean') {
     return null;
   }
+  // Older saves have no `haptics` key. A missing or non-boolean `shake` is tolerated too.
+  const shake = typeof value.settings.shake === 'boolean' ? value.settings.shake : true;
+  const haptics = typeof value.settings.haptics === 'boolean' ? value.settings.haptics : true;
   const startCore = value.startCore;
   if (startCore !== null && (typeof startCore !== 'string' || !/^[a-z_]{1,32}$/.test(startCore))) {
     return null;
@@ -109,7 +112,7 @@ export function validateSave(value: unknown): SaveData | null {
     }
     levels[key] = record;
   }
-  return { version: SAVE_VERSION, coins, blueprints, unlocked, selectedLevel, levels, armory, startCore, settings: { muted, shake } };
+  return { version: SAVE_VERSION, coins, blueprints, unlocked, selectedLevel, levels, armory, startCore, settings: { muted, shake, haptics } };
 }
 
 /** v1 (squad runner) saves keep their coins and mute setting; everything else restarts. */

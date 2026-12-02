@@ -83,8 +83,9 @@ describe('Game state machine', () => {
     });
     game.setMuted(true);
     game.setShake(false);
-    expect(game.save.settings).toEqual({ muted: true, shake: false });
-    expect(saves).toHaveLength(2);
+    game.setHaptics(false);
+    expect(game.save.settings).toEqual({ muted: true, shake: false, haptics: false });
+    expect(saves).toHaveLength(3);
   });
 
   it('armory purchases apply to the next run', () => {
