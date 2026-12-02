@@ -5,51 +5,58 @@ import {
   HemisphereLight,
   MathUtils,
   PerspectiveCamera,
+  Plane,
+  Raycaster,
   Scene,
   SRGBColorSpace,
+  Vector2,
   Vector3,
   type Texture,
   type WebGLRenderer,
 } from 'three';
 import type { Screen } from '../core/game';
+import type { LevelTheme } from '../core/level';
 import type { Run } from '../core/sim';
-import { formationRadius } from '../core/squad';
 import { GeometryCache, loadPalette } from './assets';
+import { Battlefield } from './battlefield';
 import { EffectsView } from './effects-view';
-import { EnemyView } from './enemy-view';
-import { GateView } from './gate-view';
-import { Highway } from './highway';
-import { PALETTE, SKY } from './palette';
+import { EnemyView, MODEL_HEIGHT } from './enemy-view';
+import { HeroView } from './hero-view';
+import { hex, mix } from './palette';
+import { ParticleView, type BurstKind } from './particles';
 import { cappedPixelRatio } from './renderer';
-import { SquadView } from './squad-view';
+import { Shake } from './shake';
+import { WallView } from './wall-view';
 
 export interface FrameState {
   screen: Screen;
-  /** Read-only view of the live run; the renderer never mutates it. */
-  run: Run;
-  /** Seconds since start, for animation phases. */
+  /** Read-only view of the live run (null before the first level starts). */
+  run: Run | null;
+  theme: LevelTheme;
+  levelIndex: number;
+  /** Real seconds since boot (never frozen by hit-stop), for idle animation and shake. */
   time: number;
+  /** Real frame delta. */
   dt: number;
-  lateralVelocity: number;
+  /** Simulation delta this frame (0 while paused, during hit-stop and level-up slow-mo). */
+  simDt: number;
 }
 
-interface CameraRig {
+export interface CameraRig {
   position: Vector3;
   target: Vector3;
   /** Horizontal field of view in degrees; vertical FOV is derived from the aspect ratio. */
   hfov: number;
 }
 
-/** Gameplay framing: ~48° pitch, squad in the lower quarter, both rails always on screen. */
-const PLAY_RIG: CameraRig = { position: new Vector3(0, 10, 8), target: new Vector3(0, 0, -7), hfov: 33 };
-/** Menu showcase: lower and closer so the squad reads as characters, title above, button below. */
-const MENU_RIG: CameraRig = { position: new Vector3(0, 4.2, 7.2), target: new Vector3(0, 0.6, -1.5), hfov: 30 };
+/** docs/art/web-defense-art-spec.md §2.1: fixed high-angle defense camera. */
+export const PLAY_RIG: CameraRig = { position: new Vector3(0, 15.8, 10.2), target: new Vector3(0, 0.3, -8.2), hfov: 36 };
+/** Menu showcase on the hero at the wall's gun platform. */
+export const MENU_RIG: CameraRig = { position: new Vector3(0, 5.4, 7.6), target: new Vector3(0, 0.9, -0.5), hfov: 32 };
+export const FOG_RANGE: readonly [number, number] = [38, 105];
 
-const MIN_VFOV = 35;
-const MAX_VFOV = 80;
-/** feel.md: trauma caps at 1, decays 1.5/s; offset = trauma² × 0.35 m. */
-const TRAUMA_DECAY = 1.5;
-const SHAKE_METRES = 0.35;
+const MIN_VFOV = 30;
+const MAX_VFOV = 85;
 
 export function verticalFov(hfovDeg: number, aspect: number): number {
   const a = aspect > 0 ? aspect : 1;
@@ -57,60 +64,56 @@ export function verticalFov(hfovDeg: number, aspect: number): number {
   return MathUtils.clamp(v, MIN_VFOV, MAX_VFOV);
 }
 
-function skyTexture(): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 4;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, SKY.top);
-    g.addColorStop(0.55, SKY.mid);
-    g.addColorStop(1, SKY.horizon);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 4, 256);
-  }
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
-
 export class GameRenderer {
   readonly scene = new Scene();
-  readonly camera = new PerspectiveCamera(50, 1, 0.1, 160);
-  private readonly highway = new Highway();
-  private readonly squad = new SquadView();
+  readonly camera = new PerspectiveCamera(50, 1, 0.1, 180);
+  readonly shake = new Shake();
+  private readonly battlefield = new Battlefield();
+  private readonly wall = new WallView();
+  private readonly hero = new HeroView();
   private readonly enemies = new EnemyView();
-  private readonly gates = new GateView();
-  private readonly effects = new EffectsView();
+  private readonly particles = new ParticleView();
+  private readonly effects = new EffectsView(this.particles.pool);
+  private readonly hemi = new HemisphereLight(0xffffff, 0xffffff, 1.4);
+  private readonly sun = new DirectionalLight(0xffffff, 2);
+  private readonly fog = new Fog(0xffffff, FOG_RANGE[0], FOG_RANGE[1]);
+  private readonly skyCanvas = document.createElement('canvas');
+  private readonly sky: CanvasTexture;
   private readonly lookTarget = new Vector3();
   private readonly projected = new Vector3();
-  private hfov = PLAY_RIG.hfov;
+  private readonly muzzle = new Vector3();
+  private readonly raycaster = new Raycaster();
+  private readonly ndc = new Vector2();
+  private readonly ground = new Plane(new Vector3(0, 1, 0), 0);
+  private readonly hit = new Vector3();
   private rigBlend = 0;
   private width = 1;
   private height = 1;
-  private trauma = 0;
   private shakeX = 0;
   private shakeY = 0;
   private _drawCalls = 0;
+  private themeKey = '';
   private palette: Texture | null = null;
 
   constructor(private readonly renderer: WebGLRenderer) {
-    this.scene.background = skyTexture();
-    this.scene.fog = new Fog(SKY.fog, 45, 110);
-
-    const hemi = new HemisphereLight(PALETTE.hemiSky, PALETTE.sand, 1.45);
-    this.scene.add(hemi);
-    const sun = new DirectionalLight(PALETTE.sunWarm, 2.0);
-    sun.position.set(-6, 14, 8);
-    this.scene.add(sun);
-
-    this.scene.add(this.highway.group, this.squad.shadows, this.squad.soldiers, ...this.enemies.meshes, ...this.gates.objects, ...this.effects.objects);
+    this.skyCanvas.width = 4;
+    this.skyCanvas.height = 256;
+    this.sky = new CanvasTexture(this.skyCanvas);
+    this.sky.colorSpace = SRGBColorSpace;
+    this.scene.background = this.sky;
+    this.scene.fog = this.fog;
+    this.sun.position.set(-6, 16, 9);
+    this.scene.add(this.hemi, this.sun);
+    this.scene.add(this.battlefield.group, this.wall.group, this.hero.group, ...this.enemies.objects, ...this.effects.objects, this.particles.batch.mesh);
     this.applyRig(0);
   }
 
   get glbLoaded(): boolean {
-    return this.squad.glbLoaded && this.enemies.glbLoaded;
+    return this.wall.glbLoaded && this.hero.glbLoaded && this.enemies.glbLoaded;
+  }
+
+  get wallGlbLoaded(): boolean {
+    return this.wall.glbLoaded;
   }
 
   /** Draw calls issued by the last rendered frame. */
@@ -118,8 +121,8 @@ export class GameRenderer {
     return this._drawCalls;
   }
 
-  get wornWeaponTier(): number {
-    return this.squad.wornTier + 1;
+  get particleCount(): number {
+    return this.particles.pool.active;
   }
 
   /** Loads the palette and every GLB. Resolves true when all real models replaced the placeholders. */
@@ -130,25 +133,29 @@ export class GameRenderer {
       console.warn('[zombie-blaster] palette.png unavailable:', err);
     }
     const cache = new GeometryCache(baseUrl);
-    const [squad, enemies] = await Promise.all([this.squad.loadLooks(cache, this.palette), this.enemies.load(cache, this.palette)]);
-    return squad && enemies;
-  }
-
-  /** Repaints gate labels once the display font is ready. */
-  fontsReady(): void {
-    this.gates.repaint();
+    const results = await Promise.all([this.wall.load(cache, this.palette), this.hero.load(cache, this.palette), this.enemies.load(cache, this.palette)]);
+    return results.every(Boolean);
   }
 
   addTrauma(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount);
-  }
-
-  pulseSquad(): void {
-    this.squad.pulse();
+    this.shake.add(amount);
   }
 
   recoil(): void {
-    this.squad.recoil();
+    this.hero.recoil();
+  }
+
+  wallHit(): void {
+    this.wall.flash();
+  }
+
+  burst(kind: BurstKind, x: number, y: number, z: number, count?: number): void {
+    this.particles.pool.burst(kind, x, y, z, count);
+  }
+
+  clearTransient(): void {
+    this.particles.pool.clear();
+    this.shake.reset();
   }
 
   resize(width: number, height: number, devicePixelRatio: number): void {
@@ -160,41 +167,73 @@ export class GameRenderer {
     this.applyRig(this.rigBlend);
   }
 
-  /** CSS-pixel position of a point `height` metres above the squad centre (for the head-count tag). */
-  projectSquad(run: Run, height: number): { x: number; y: number } {
-    this.projected.set(run.squadX, height + formationRadius(run.count) * 0.2, 0).project(this.camera);
+  /** CSS-pixel position of a world point. */
+  project(x: number, y: number, z: number): { x: number; y: number } {
+    this.projected.set(x, y, z).project(this.camera);
     return { x: (this.projected.x * 0.5 + 0.5) * this.width, y: (-this.projected.y * 0.5 + 0.5) * this.height };
   }
 
+  /** Screen position of an enemy's head, for floating numbers and HP bars. */
+  projectEnemyHead(model: keyof typeof MODEL_HEIGHT, scale: number, x: number, z: number): { x: number; y: number } {
+    return this.project(x, MODEL_HEIGHT[model] * scale + 0.15, z);
+  }
+
+  /** Ground point (y = 0) under a CSS-pixel position relative to the stage, or null above the horizon. */
+  groundAt(px: number, py: number): { x: number; z: number } | null {
+    this.ndc.set((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const p = this.raycaster.ray.intersectPlane(this.ground, this.hit);
+    return p ? { x: p.x, z: p.z } : null;
+  }
+
   frame(state: FrameState): void {
-    const inRun = state.screen !== 'menu';
+    this.applyTheme(state.theme, state.levelIndex);
+    const inRun = state.screen !== 'menu' && state.run !== null;
     const toPlay = inRun ? 1 : 0;
     this.rigBlend += (toPlay - this.rigBlend) * Math.min(1, state.dt * 4);
     if (Math.abs(this.rigBlend - toPlay) < 1e-3) {
       this.rigBlend = toPlay;
     }
-    this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY * state.dt);
-    const shake = this.trauma * this.trauma * SHAKE_METRES;
-    this.shakeX = shake * Math.sin(state.time * 71.3);
-    this.shakeY = shake * Math.sin(state.time * 53.7 + 1.3);
+    this.shake.update(state.dt);
+    const off = this.shake.offset(state.time);
+    this.shakeX = off.x;
+    this.shakeY = off.y;
     this.applyRig(this.rigBlend);
 
-    const run = state.run;
-    this.highway.update(run.distance);
-    this.squad.update(state.time, state.dt, {
-      x: run.squadX,
-      count: run.count,
-      marching: inRun,
-      lateralVelocity: state.lateralVelocity,
-      weaponTier: run.weaponTier,
-    });
-    this.gates.bind(run.gates);
-    this.gates.group.visible = inRun;
-    this.gates.update(run.distance, state.screen === 'playing' ? state.dt : 0);
-    this.enemies.update(inRun ? run.enemies : [], run.distance, state.time);
-    this.effects.update(inRun ? run.bullets : [], inRun ? run.explosions : [], inRun ? run.slams : [], run.distance, run.count, state.time);
+    const run = inRun ? state.run : null;
+    this.wall.update(run ? run.wallRatio : 1, state.time, state.dt);
+    this.hero.update(run ? run.aimAngle : 0, state.time, state.dt, !run);
+    this.hero.muzzle(this.muzzle);
+    this.enemies.update(run ? run.enemies : [], run ? run.time : state.time);
+    this.effects.update(run, this.muzzle, state.time, state.simDt);
+    this.particles.update(state.simDt > 0 || !run ? state.dt : 0);
     this.renderer.render(this.scene, this.camera);
     this._drawCalls = this.renderer.info.render.calls;
+  }
+
+  private applyTheme(theme: LevelTheme, levelIndex: number): void {
+    const key = `${levelIndex}:${theme.skyTop}:${theme.skyHorizon}:${theme.sun}:${theme.hemi}`;
+    if (key === this.themeKey) {
+      return;
+    }
+    this.themeKey = key;
+    const ctx = this.skyCanvas.getContext('2d');
+    if (ctx) {
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, hex(theme.skyTop));
+      g.addColorStop(0.55, hex(mix(theme.skyTop, theme.skyHorizon, 0.45)));
+      g.addColorStop(1, hex(theme.skyHorizon));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 4, 256);
+      this.sky.needsUpdate = true;
+    }
+    this.fog.color.setHex(theme.skyHorizon);
+    this.sun.color.setHex(theme.sun);
+    this.sun.intensity = theme.sunIntensity;
+    this.hemi.color.setHex(theme.hemi);
+    this.hemi.groundColor.setHex(theme.lane);
+    this.hemi.intensity = theme.hemiIntensity;
+    this.battlefield.applyTheme(theme, levelIndex);
   }
 
   private applyRig(t: number): void {
@@ -204,9 +243,9 @@ export class GameRenderer {
     this.camera.position.y += this.shakeY;
     this.lookTarget.lerpVectors(MENU_RIG.target, PLAY_RIG.target, e);
     this.lookTarget.x += this.shakeX;
-    this.hfov = MathUtils.lerp(MENU_RIG.hfov, PLAY_RIG.hfov, e);
-    this.camera.fov = verticalFov(this.hfov, this.camera.aspect);
+    this.camera.fov = verticalFov(MathUtils.lerp(MENU_RIG.hfov, PLAY_RIG.hfov, e), this.camera.aspect);
     this.camera.lookAt(this.lookTarget);
     this.camera.updateProjectionMatrix();
   }
 }
+

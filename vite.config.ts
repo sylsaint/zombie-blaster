@@ -28,7 +28,7 @@ export default defineConfig({
     strictPort: true,
   },
   test: {
-    include: ['tests/core/**/*.test.ts', 'tests/assets/**/*.test.ts'],
+    include: ['tests/core/**/*.test.ts', 'tests/assets/**/*.test.ts', 'tests/render/**/*.test.ts'],
     environment: 'node',
   },
 });
