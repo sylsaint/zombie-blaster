@@ -25,7 +25,7 @@ python3 tools/art/render_branding.py splash sample   # title change only (icons 
 - The icons (`icon_fg`, `icon_bg`, `icon_main`, `icon_ios_1024`) contain **no text**, so the rename did not change them.
 - Title font: ZCOOL KuaiLe 站酷快乐体, SIL OFL 1.1 (`research/third_party/fonts/`). The font is only used to bake
   the PNGs; it is not shipped by this folder. See `public/assets/CREDITS.md`. 高速打僵尸 is covered by both the full font and
-  the UI subset `public/assets/fonts/ZCOOLKuaiLe-Regular.ttf` (all five chars are GB2312 level 1), so no re-subset was needed.
+  the UI subset `public/assets/fonts/ZCOOLKuaiLe-Regular.woff2` (all five chars are GB2312 level 1), so no re-subset was needed.
 - Preview of every file at actual size, plus launcher masks and 48/72/96 px: `docs/art/samples/sample_branding.png`.
 - Before/after of the rename (splash, title close-up, icons in circle/squircle/square masks at 192/96/48 px):
   `docs/art/samples/sample_branding_rename.png`, built by `python3 tools/art/compose_branding_rename.py` (the old

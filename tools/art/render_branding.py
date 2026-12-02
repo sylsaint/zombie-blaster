@@ -11,7 +11,7 @@ Two stages, one file:
      python3 tools/art/render_branding.py splash sample   # only some steps (icons, splash, sample)
 
 Title font: ZCOOL KuaiLe (站酷快乐体, SIL OFL 1.1) from research/third_party/fonts/ (full font; the UI subset
-public/assets/fonts/ZCOOLKuaiLe-Regular.ttf also covers 高速打僵尸).
+public/assets/fonts/ZCOOLKuaiLe-Regular.woff2 also covers 高速打僵尸).
 Game title: 高速打僵尸 (confirmed). It is only baked into the splash; the icons carry no text.
 """
 import math
