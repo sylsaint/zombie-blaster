@@ -1,9 +1,10 @@
 # 技术
 
-引擎是 Godot 4.7.2，GDScript，Compatibility 渲染器。版本钉在 `tools/godot.version`。
+项目是浏览器游戏：**Three.js + TypeScript + Vite**，发布到 GitHub Pages。旧的 Godot 4 工程在分支 `archive/godot-v0.1.2`。
 
-- `architecture.md`：这个品类在低端手机上的技术方案（车道、门、尸潮、批量渲染、手感、面数预算）
-- `release.md`：怎么打 `v*` 标签发 Android APK / iOS 包，以及 GitHub Secrets
-- 根目录 `README.md`：怎么打开、运行、测试、导出
+- `web-architecture.md`：当前技术方案（目录分层、移动端竖屏与触控、音频解锁、人群 InstancedMesh 动画、测试与 Pages 发布）
+- `architecture.md`：Godot 时期的技术方案（历史文档）。面数、批次、门和尸潮的预算仍可参考
+- `android-v011-launch-crash-rca.md`：v0.1.1 安卓启动闪退 RCA。这是放弃 VAT 顶点贴图方案、改用程序化动画的原因
+- 根目录 `README.md`：怎么安装、运行、测试
 
-设计规则不写在这里。数值和关卡流程以 `docs/design/` 为准，那边还是空的。
+设计规则不写在这里。数值和关卡流程以 `docs/design/` 为准。
