@@ -1022,6 +1022,41 @@ body[data-settings='open'] .mute-btn {
   transform: translateX(20px);
 }
 
+.toggle-line {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.toggle-line .toggle {
+  flex: 1;
+  min-width: 0;
+}
+
+.haptics-test {
+  appearance: none;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 12px;
+  min-height: 48px;
+  font: inherit;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+  border: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+}
+
+.haptics-test:disabled,
+.haptics-test.is-off {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .cards {
   width: 100%;
   display: flex;

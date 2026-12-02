@@ -35,5 +35,11 @@ describe('web shell (index.html + style.css)', () => {
     for (const i of [0, 1, 2]) {
       expect(html).toContain(`id="upgrade-card-${i}"`);
     }
+    expect(html).toContain('data-testid="haptics-toggle"');
+    expect(html).toContain('data-testid="haptics-test"');
+    expect(html).toContain('马达震动');
+    expect(html).toContain('测试震动');
+    expect(html).toContain('屏幕微震');
+    expect(html).not.toContain('屏幕震动');
   });
 });

@@ -150,11 +150,6 @@ export class GameRenderer {
     this.shake.add(amount);
   }
 
-  /** Ordinary hits stack only up to the burst cap. */
-  addHitTrauma(amount: number): void {
-    this.shake.addHit(amount);
-  }
-
   recoil(): void {
     this.hero.recoil();
   }
@@ -209,7 +204,7 @@ export class GameRenderer {
       this.rigBlend = toPlay;
     }
     this.shake.update(state.dt);
-    const off = this.shake.offset(state.time);
+    const off = this.shake.offset();
     this.shakeX = off.x;
     this.shakeY = off.y;
     this.applyRig(this.rigBlend);

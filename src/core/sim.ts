@@ -53,14 +53,9 @@ export const SIM_STEP = 1 / 60;
 /** Art v0.4: 110 ms full-white flash and squash. Ordinary hits do not freeze the sim. */
 export const HIT_FLASH_TIME = 0.11;
 export const SQUASH_TIME = 0.11;
-/** Ordinary-hit trauma. Rapid hits stack only up to HIT_TRAUMA_CAP so a burst stays readable. */
-export const HIT_TRAUMA = 0.1;
-export const HIT_TRAUMA_CAP = 0.35;
-export const CRIT_TRAUMA = 0.18;
+/** Crit / grunt-kill hit-stop. Ordinary hits do not freeze, and they no longer shake the camera (feel.md §3). */
 export const CRIT_HIT_STOP = 0.02;
-export const KILL_TRAUMA = 0.16;
 export const KILL_HIT_STOP = 0.012;
-export const EMP_TRAUMA = 0.28;
 export const EMP_HIT_STOP = 0.04;
 /** Charge spark before the sky bolt (AC-FX-06), then chains step every 60 ms. */
 export const EMP_CHARGE = 0.12;

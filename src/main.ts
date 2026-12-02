@@ -1,6 +1,14 @@
 import './style.css';
 import { AudioEngine, BGM_RAGE_RATE, comboRate } from './audio/audio-engine';
-import { CRIT_TRAUMA, EMP_TRAUMA, HIT_TRAUMA, KILL_TRAUMA } from './core/sim';
+import { Haptics } from './audio/haptics';
+import {
+  BOLT_TRAUMA,
+  BOSS_KILL_TRAUMA,
+  ELITE_KILL_TRAUMA,
+  EXPLOSION_TRAUMA,
+  SHOCKWAVE_TRAUMA,
+  WALL_HIT_TRAUMA,
+} from './render/shake';
 import type { GameData } from './core/data';
 import { Game, MAX_STEP } from './core/game';
 import type { RunEvent } from './core/sim';
@@ -58,6 +66,7 @@ let menuSettings = false;
 const initialSave = store.load().data;
 audio.setMuted(initialSave.settings.muted);
 audio.install(window, document);
+const haptics = new Haptics({ enabled: initialSave.settings.haptics });
 
 const tap = (): void => {
   audio.unlock();
@@ -125,6 +134,19 @@ const overlay = new Overlay(app, {
     game?.setShake(!game.save.settings.shake);
     audio.play('tap');
   },
+  onHaptics: () => {
+    const next = !(game?.save.settings.haptics ?? true);
+    game?.setHaptics(next);
+    // Inside the click, so Android Chrome accepts the sample on Xiaomi 15 Pro.
+    if (next) {
+      haptics.testPulse();
+    }
+    audio.play('tap');
+  },
+  onHapticsTest: () => {
+    haptics.testPulse();
+    audio.play('tap');
+  },
 });
 
 const aim = new AimInput(app, {
@@ -137,6 +159,9 @@ const aim = new AimInput(app, {
   },
   onRelease: () => game?.releaseAim(),
 });
+overlay.setMuted(initialSave.settings.muted);
+overlay.setShake(initialSave.settings.shake);
+overlay.setHaptics(initialSave.settings.haptics);
 
 function stagePoint(x: number, y: number, z: number): { x: number; y: number } {
   if (view) {
@@ -158,22 +183,6 @@ function measureXpTarget(): void {
   if (bar) {
     const r = bar.getBoundingClientRect();
     xpTarget = { x: r.left - appRect.left + r.width * 0.5, y: r.top - appRect.top + r.height / 2 };
-  }
-}
-
-/** Short Android Chrome tap. Skipped when shake is off, and on every other browser. */
-function buzz(ms: number): void {
-  if (!view?.shake.enabled) {
-    return;
-  }
-  const ua = navigator.userAgent;
-  if (!/Android/i.test(ua) || !/Chrome|Chromium/i.test(ua)) {
-    return;
-  }
-  try {
-    navigator.vibrate?.(ms);
-  } catch {
-    // Vibration is optional and may throw if the document is hidden.
   }
 }
 
@@ -204,12 +213,10 @@ function onRunEvent(e: RunEvent): void {
       view?.burst('hit', e.x, 1.0, e.z, 6);
       if (e.crit) {
         view?.burst('crit', e.x, 1.15, e.z, 4);
-        view?.addTrauma(CRIT_TRAUMA);
         audio.play('hitMetal');
-        buzz(20);
+        haptics.trigger('crit');
       } else {
-        view?.addHitTrauma(HIT_TRAUMA);
-        buzz(12);
+        haptics.trigger('hit');
       }
       audio.play('hit');
       break;
@@ -223,20 +230,19 @@ function onRunEvent(e: RunEvent): void {
       }
       if (e.elite) {
         view?.burst('gold', e.x, 1.4, e.z, 16);
-        view?.addTrauma(0.45);
         audio.play('explosionL');
         banner('精英击杀！', 'info', 0.36);
       } else {
-        view?.addTrauma(KILL_TRAUMA);
         view?.burst('crit', e.x, 0.9, e.z, 6);
-        buzz(28);
+        haptics.trigger('kill');
       }
       break;
     }
     case 'explosion':
       if (e.big) {
         view?.burst('explosion', e.x, 0.6, e.z, e.element === 'fire' ? 16 : 12);
-        view?.addTrauma(e.element === 'fire' ? 0.32 : e.radius > 3.5 ? 0.3 : 0.25);
+        view?.addTrauma(EXPLOSION_TRAUMA);
+        haptics.trigger('explosion');
         audio.play(e.element === 'fire' ? 'thermobaric' : e.radius > 3.5 ? 'explosionL' : 'explosionM');
       } else {
         view?.burst('explosion', e.x, 0.6, e.z, 4);
@@ -245,15 +251,16 @@ function onRunEvent(e: RunEvent): void {
       break;
     case 'chain':
       audio.play('lightning', { rate: 1.15, volume: 0.55 });
-      view?.addTrauma(0.12);
       break;
     case 'bolt':
       view?.burst('electric', e.x, 1.2, e.z, 8);
-      view?.addTrauma(EMP_TRAUMA);
+      view?.addTrauma(BOLT_TRAUMA);
+      haptics.trigger('bolt');
       audio.play('lightning');
       break;
     case 'freeze':
       view?.burst('ice', e.x, 0.9, e.z);
+      haptics.trigger('skillHit');
       audio.play('iceCrack', { rate: 1.35, exact: true });
       break;
     case 'spit':
@@ -265,13 +272,15 @@ function onRunEvent(e: RunEvent): void {
       fx.numbers.spawn(`-${Math.round(e.amount)}`, p.x, p.y, 'wall');
       view?.burst(e.ranged ? 'acid' : 'wall', x, 1.2, -0.7);
       view?.wallHit();
-      view?.addTrauma(0.2);
+      view?.addTrauma(WALL_HIT_TRAUMA);
+      haptics.trigger('wallHit');
       overlay.flashDamage();
       audio.play('hitMetal', { volume: 0.8 });
       break;
     }
     case 'shockwave':
-      view?.addTrauma(0.5);
+      view?.addTrauma(SHOCKWAVE_TRAUMA);
+      haptics.trigger('shockwave');
       audio.play('bossSlam');
       audio.play('gateGood');
       banner('防线冲击波！', 'good', 0.42);
@@ -281,6 +290,8 @@ function onRunEvent(e: RunEvent): void {
       banner('精英来袭！', 'bad', 0.26);
       break;
     case 'eliteKill':
+      view?.addTrauma(ELITE_KILL_TRAUMA);
+      haptics.trigger('eliteKill');
       audio.play('levelUp');
       audio.play('coinTally');
       banner(`精英轮盘 ×${e.picks}`, 'info', 0.44);
@@ -297,13 +308,10 @@ function onRunEvent(e: RunEvent): void {
         audio.play('iceShatter');
       } else if (e.id === 'armored_car') {
         audio.play('bossSlam');
-        view?.addTrauma(0.32);
-      } else if (e.id === 'fuel_bomb') {
-        view?.addTrauma(0.38);
+        haptics.trigger('skillHit');
       } else if (e.id === 'tornado') {
         audio.play('warning');
-        view?.addTrauma(0.28);
-      } else if (e.id !== 'thermobaric' && e.id !== 'emp') {
+      } else if (e.id !== 'thermobaric' && e.id !== 'emp' && e.id !== 'fuel_bomb') {
         audio.play(skillCue(e.id));
       }
       break;
@@ -327,13 +335,13 @@ function onRunEvent(e: RunEvent): void {
       break;
     case 'bossStun':
       audio.play('bossStun');
-      view?.addTrauma(0.28);
       banner('眩晕破绽！', 'good', 0.4);
       break;
     case 'bossKill':
       audio.setBgmRate(1);
       audio.play('explosionL');
-      view?.addTrauma(0.45);
+      view?.addTrauma(BOSS_KILL_TRAUMA);
+      haptics.trigger('bossKill');
       view?.burst('gold', 0, 2, -8, 18);
       banner('Boss 击破！', 'good', 0.5);
       break;
@@ -358,6 +366,9 @@ function bindGame(g: Game): void {
   g.on((event) => {
     switch (event.type) {
       case 'screen':
+        if (event.to === 'paused' || event.to === 'upgrade' || event.to === 'result' || event.to === 'menu') {
+          haptics.stop();
+        }
         overlay.showScreen(event.to);
         if (event.to === 'playing' && (event.from === 'menu' || event.from === 'result')) {
           overlay.resetHud();
@@ -384,6 +395,7 @@ function bindGame(g: Game): void {
         onRunEvent(event.event);
         break;
       case 'offer':
+        haptics.stop();
         overlay.showOffer(event.offer);
         audio.play('levelUp');
         break;
@@ -405,8 +417,16 @@ function bindGame(g: Game): void {
         audio.setMuted(event.save.settings.muted);
         overlay.setMuted(event.save.settings.muted);
         overlay.setShake(event.save.settings.shake);
+        overlay.setHaptics(event.save.settings.haptics);
+        haptics.enabled = event.save.settings.haptics;
+        if (!event.save.settings.haptics) {
+          haptics.stop();
+        }
         if (view) {
           view.shake.enabled = event.save.settings.shake;
+          if (!event.save.settings.shake) {
+            view.shake.reset();
+          }
         }
         if (g.screen === 'menu') {
           refreshMenu();
@@ -424,12 +444,16 @@ let last = performance.now();
 let drilled = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    haptics.stop();
     game?.pause();
     aim.cancel();
   } else {
     game?.resume();
     last = performance.now();
   }
+});
+window.addEventListener('blur', () => {
+  haptics.stop();
 });
 
 const created = createRenderer(canvas);

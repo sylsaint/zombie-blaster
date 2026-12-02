@@ -89,7 +89,7 @@ describe('AC-RW-04 · versioned localStorage save', () => {
   }
 
   it('round-trips through JSON with the schema version', () => {
-    const save: SaveData = { ...defaultSave(), coins: 77, blueprints: 3, unlocked: 2, levels: { '1': { cleared: true, bestStars: 3 } }, armory: { gun: 2, wall: 1, crit: 0 }, startCore: 'thermobaric', settings: { muted: true, shake: false } };
+    const save: SaveData = { ...defaultSave(), coins: 77, blueprints: 3, unlocked: 2, levels: { '1': { cleared: true, bestStars: 3 } }, armory: { gun: 2, wall: 1, crit: 0 }, startCore: 'thermobaric', settings: { muted: true, shake: false, haptics: true } };
     const text = serializeSave(save);
     expect(JSON.parse(text).version).toBe(SAVE_VERSION);
     expect(parseSave(text)).toEqual({ data: save, recovered: false });
@@ -107,12 +107,23 @@ describe('AC-RW-04 · versioned localStorage save', () => {
     expect(parseSave(text)).toEqual({ data: defaultSave(), recovered: true });
   });
 
+  it('an older v2 save without haptics stays valid and defaults the motor on', () => {
+    const legacy = { ...defaultSave(), settings: { muted: true, shake: false } };
+    const loaded = parseSave(JSON.stringify(legacy));
+    expect(loaded.recovered).toBe(false);
+    expect(loaded.data.settings).toEqual({ muted: true, shake: false, haptics: true });
+    const odd = { ...defaultSave(), settings: { muted: false, shake: 'on' } };
+    expect(parseSave(JSON.stringify(odd)).data.settings).toEqual({ muted: false, shake: true, haptics: true });
+    const off = { ...defaultSave(), settings: { muted: false, shake: true, haptics: false } };
+    expect(parseSave(JSON.stringify(off)).data.settings.haptics).toBe(false);
+  });
+
   it('a v1 save keeps its coins and mute setting', () => {
     const v1 = JSON.stringify({ version: 1, coins: 340, parts: 4, upgrades: { attack: 2 }, settings: { muted: true } });
     const loaded = parseSave(v1);
     expect(loaded.recovered).toBe(true);
     expect(loaded.data.coins).toBe(340);
-    expect(loaded.data.settings.muted).toBe(true);
+    expect(loaded.data.settings).toEqual({ muted: true, shake: true, haptics: true });
     expect(validateSave(loaded.data)).toEqual(loaded.data);
   });
 
