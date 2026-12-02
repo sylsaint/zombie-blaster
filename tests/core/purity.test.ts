@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -15,18 +15,30 @@ function importsOf(source: string): string[] {
   return [...source.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? '');
 }
 
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    return statSync(full).isDirectory() ? walk(full) : full.endsWith('.ts') ? [full] : [];
+  });
+}
+
 describe('src/core stays engine- and DOM-free', () => {
-  const files = readdirSync(CORE_DIR).filter((f) => f.endsWith('.ts'));
+  const files = walk(CORE_DIR).map((f) => path.relative(CORE_DIR, f));
 
   it('has source files to check', () => {
-    expect(files).toEqual(expect.arrayContaining(['game.ts', 'sim.ts', 'gates.ts', 'save.ts', 'rewards.ts', 'upgrades.ts']));
+    expect(files).toEqual(
+      expect.arrayContaining(['game.ts', 'sim.ts', 'cards.ts', 'save.ts', 'rewards.ts', 'level.ts', path.join('skills', 'registry.ts'), path.join('skills', 'emp.ts')]),
+    );
   });
 
-  it.each(files)('%s only imports other core modules or data/ JSON, and touches no browser globals', (file) => {
-    const source = stripComments(readFileSync(path.join(CORE_DIR, file), 'utf8'));
+  it.each(files)('%s only imports other core modules and touches no browser globals', (file) => {
+    const full = path.join(CORE_DIR, file);
+    const source = stripComments(readFileSync(full, 'utf8'));
     for (const spec of importsOf(source)) {
-      const ok = /^\.\/[\w-]+$/.test(spec) || /^(\.\.\/)+data\/[\w/-]+\.json$/.test(spec);
-      expect(ok, `${file} imports '${spec}'`).toBe(true);
+      const relative = spec.startsWith('./') || spec.startsWith('../');
+      const target = path.resolve(path.dirname(full), spec);
+      const inside = target === CORE_DIR || target.startsWith(CORE_DIR + path.sep);
+      expect(relative && inside, `${file} imports '${spec}'`).toBe(true);
     }
     expect(source).not.toMatch(/['"]three(\/[^'"]*)?['"]/);
     expect(source).not.toMatch(DOM_GLOBAL);

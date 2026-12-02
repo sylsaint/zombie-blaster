@@ -54,6 +54,53 @@ export function oneOf<T extends string>(obj: Json, key: string, allowed: readonl
   return value as T;
 }
 
+export function arr(obj: Json, key: string, path: string): unknown[] {
+  const value = obj[key];
+  if (!Array.isArray(value)) {
+    throw new DataParseError(`${path}.${key}`, 'expected an array');
+  }
+  return value;
+}
+
+export function obj(parent: Json, key: string, path: string): Json {
+  return asObject(parent[key], `${path}.${key}`);
+}
+
+export function strOrNull(obj: Json, key: string, path: string): string | null {
+  return obj[key] === null ? null : str(obj, key, path);
+}
+
+/** `#RRGGBB` → 0xRRGGBB. */
+export function hexColor(obj: Json, key: string, path: string): number {
+  const value = str(obj, key, path);
+  if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+    throw new DataParseError(`${path}.${key}`, `expected #RRGGBB, got "${value}"`);
+  }
+  return Number.parseInt(value.slice(1), 16);
+}
+
+/** An object whose values are all finite numbers, e.g. a skill's free-form `params`. */
+export function numRecord(obj: Json, key: string, path: string): Record<string, number> {
+  const raw = asObject(obj[key], `${path}.${key}`);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      throw new DataParseError(`${path}.${key}.${k}`, 'expected a finite number');
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+/** Reads a required numeric parameter out of a `numRecord`. */
+export function param(params: Readonly<Record<string, number>>, key: string, path: string): number {
+  const value = params[key];
+  if (value === undefined) {
+    throw new DataParseError(`${path}.${key}`, 'missing parameter');
+  }
+  return value;
+}
+
 export function numArray(obj: Json, key: string, path: string, length?: number): number[] {
   const value = obj[key];
   if (!Array.isArray(value)) {

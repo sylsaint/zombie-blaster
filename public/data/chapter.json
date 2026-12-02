@@ -1,0 +1,12 @@
+{
+  "chapter": 1,
+  "title": "第 1 章",
+  "levels": [
+    { "index": 1, "title": "城郊公路", "file": "level_01.json", "teaser": "行走僵尸潮 · 教学精英" },
+    { "index": 2, "title": "废弃立交", "file": "level_02.json", "teaser": "快跑尸群 · 吐酸僵尸" },
+    { "index": 3, "title": "断桥防线", "file": null, "teaser": "重甲胖子 · 小 Boss" },
+    { "index": 4, "title": "夜间高速", "file": null, "teaser": "变异飞尸 · 自爆僵尸" },
+    { "index": 5, "title": "化工园区", "file": null, "teaser": "寒冰 / 烈焰僵尸" },
+    { "index": 6, "title": "末日收费站", "file": null, "teaser": "全兵种 · 章节大 Boss" }
+  ]
+}

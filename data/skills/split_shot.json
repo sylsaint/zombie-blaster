@@ -1,9 +1,0 @@
-{
-  "title": "分裂子弹",
-  "blurb": "命中后分裂，各 50% 伤害",
-  "max_level": 3,
-  "magnitude": 0.5,
-  "core": true,
-  "spread_degrees": 30.0,
-  "effect": "split"
-}
