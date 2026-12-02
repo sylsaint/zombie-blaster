@@ -1,8 +1,8 @@
-import { affixParam, AFFIX_IDS, type AffixId } from './affixes';
+import { affixParam, AFFIX_IDS, GUN_AFFIXES, type AffixId } from './affixes';
 import type { BuildView } from './cards';
 import { xpForLevelUp, type CombatConfig, type Element } from './config';
 import { enemySpec, type GameData } from './data';
-import type { AcidBall, Arc, Bolt, BossWindupKind, Enemy, Explosion, GunFlags, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
+import type { AcidBall, Arc, Bolt, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
 import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
 import type { Outcome, RunSummary } from './rewards';
 import { Rng } from './rng';
@@ -50,9 +50,23 @@ export const BOSS_KILL_HIT_STOP = 0.4;
 
 /** Fixed simulation step; bullets move ~0.47 m per step, below the smallest enemy radius. */
 export const SIM_STEP = 1 / 60;
-/** feel.md: 60 ms hit flash, 80 ms squash-and-stretch. */
-export const HIT_FLASH_TIME = 0.06;
-export const SQUASH_TIME = 0.08;
+/** Art v0.4: 110 ms full-white flash and squash. Ordinary hits do not freeze the sim. */
+export const HIT_FLASH_TIME = 0.11;
+export const SQUASH_TIME = 0.11;
+/** Ordinary-hit trauma. Rapid hits stack only up to HIT_TRAUMA_CAP so a burst stays readable. */
+export const HIT_TRAUMA = 0.1;
+export const HIT_TRAUMA_CAP = 0.35;
+export const CRIT_TRAUMA = 0.18;
+export const CRIT_HIT_STOP = 0.02;
+export const KILL_TRAUMA = 0.16;
+export const KILL_HIT_STOP = 0.012;
+export const EMP_TRAUMA = 0.28;
+export const EMP_HIT_STOP = 0.04;
+/** Charge spark before the sky bolt (AC-FX-06), then chains step every 60 ms. */
+export const EMP_CHARGE = 0.12;
+export const CHAIN_STEP = 0.06;
+/** Hold the next spawn group while this many enemies are alive (feel-tuning §4). */
+export const ONSCREEN_CAP = 52;
 export const CORPSE_TIME = 0.45;
 /** Knock-back velocity decay rate (1/s); a push of d metres starts at d × KNOCK_DECAY m/s. */
 export const KNOCK_DECAY = 12;
@@ -185,6 +199,7 @@ export class Run implements SkillHost, BuildView {
   readonly bolts: Bolt[] = [];
   readonly acid: AcidBall[] = [];
   readonly muzzles: MuzzleFlash[] = [];
+  readonly impacts: Impact[] = [];
   readonly telegraphs: Telegraph[] = [];
   readonly events: RunEvent[] = [];
   private aim: { x: number; z: number } | null = null;
@@ -195,6 +210,10 @@ export class Run implements SkillHost, BuildView {
   private readonly bursts: number[] = [];
   private comboT = 0;
   private nextId = 1;
+  /** Schedule clock. Frozen while the on-screen cap holds back the next group. */
+  private spawnClock = 0;
+  /** Group id currently allowed to finish even if the field is full. -1 before the first spawn. */
+  private openGroup = -1;
   /** Last time a boss punish-window hit froze the sim (AC-FX-02: at most once per 0.5 s). */
   private bossPunishAt = -1;
 
@@ -248,6 +267,11 @@ export class Run implements SkillHost, BuildView {
 
   get xpToNext(): number {
     return xpForLevelUp(this.combat, this.levelUps + 1);
+  }
+
+  /** Sum of gun-affix stacks. HUD shows this as 枪械 Lv.N. */
+  get gunLevel(): number {
+    return GUN_AFFIXES.reduce((sum, id) => sum + this.affixLevels[id], 0);
   }
 
   get aimMode(): 'auto' | 'manual' {
@@ -384,7 +408,7 @@ export class Run implements SkillHost, BuildView {
 
   private step(dt: number): void {
     this.time += dt;
-    this.spawn();
+    this.spawn(dt);
     this.castSkills(dt);
     this.fire(dt);
     this.moveProjectiles(dt);
@@ -395,12 +419,21 @@ export class Run implements SkillHost, BuildView {
     this.resolve();
   }
 
-  private spawn(): void {
+  private spawn(dt: number): void {
+    const upcoming = this.schedule[this.nextSpawn];
+    const holding = upcoming !== undefined && this.enemiesAlive >= ONSCREEN_CAP && upcoming.group !== this.openGroup && this.openGroup !== -1;
+    if (!holding) {
+      this.spawnClock += dt;
+    }
     while (this.nextSpawn < this.schedule.length) {
       const entry = this.schedule[this.nextSpawn];
-      if (!entry || entry.t > this.time) {
+      if (!entry || entry.t > this.spawnClock) {
         break;
       }
+      if (this.enemiesAlive >= ONSCREEN_CAP && entry.group !== this.openGroup && this.openGroup !== -1) {
+        break;
+      }
+      this.openGroup = entry.group;
       this.nextSpawn++;
       if (entry.wave + 1 > this.wavesStarted) {
         this.wavesStarted = entry.wave + 1;
@@ -831,11 +864,23 @@ export class Run implements SkillHost, BuildView {
         this.bossPunishAt = this.time;
         this.events.push({ type: 'hitStop', seconds: VULN_HIT_STOP });
       }
+    } else if (crit || mult > 1) {
+      // Ordinary bullets stay unfrozen. Crits and weakness hits take a short stop.
+      this.events.push({ type: 'hitStop', seconds: CRIT_HIT_STOP });
+    }
+    if (opts.knockback && (crit || mult > 1)) {
+      opts.knockback = Math.max(opts.knockback, 0.55);
     }
     e.hp -= dealt;
     e.flashT = HIT_FLASH_TIME;
     e.squashT = SQUASH_TIME;
     e.lastElement = element;
+    if (opts.bullet) {
+      this.impacts.push({ x: e.x, z: e.z, t: 0, element });
+      if (this.impacts.length > 48) {
+        this.impacts.shift();
+      }
+    }
     const control = e.spec.elite ? ELITE_CONTROL_SCALE : 1;
     if (opts.knockback && !e.spec.elite) {
       e.knockV += opts.knockback * KNOCK_DECAY;
@@ -912,7 +957,21 @@ export class Run implements SkillHost, BuildView {
       this.damage(next, damage, element, opts);
     }
     if (hit.length > 0) {
-      this.arcs.push({ points, t: 0 });
+      for (let i = 0; i < hit.length; i++) {
+        const hop = hit[i];
+        if (!hop) {
+          continue;
+        }
+        const prev = i === 0 ? from : hit[i - 1];
+        if (!prev) {
+          continue;
+        }
+        this.arcs.push({
+          points: [prev.x, prev.z, hop.x, hop.z],
+          t: 0,
+          delay: EMP_CHARGE + CHAIN_STEP * (i + 1),
+        });
+      }
       this.events.push({ type: 'chain', count: hit.length });
     }
     return hit;
@@ -938,6 +997,7 @@ export class Run implements SkillHost, BuildView {
   bolt(x: number, z: number): void {
     this.bolts.push({ x, z, t: 0 });
     this.events.push({ type: 'bolt', x, z });
+    this.events.push({ type: 'hitStop', seconds: EMP_HIT_STOP });
   }
 
   castEvent(skill: string): void {
@@ -955,6 +1015,9 @@ export class Run implements SkillHost, BuildView {
     this.comboT = this.combat.comboWindow;
     this.events.push({ type: 'kill', x: e.x, z: e.z, combo: this.combo, elite: e.spec.elite, enemy: e.spec.id, xp: e.spec.xp });
     this.gainXp(e.spec.xp);
+    if (e.spec.boss === 'none' && !e.spec.elite) {
+      this.events.push({ type: 'hitStop', seconds: KILL_HIT_STOP });
+    }
     const bomb = e.spec.bomb;
     if (bomb && e.z < -bomb.minDistance) {
       this.explode(e.x, e.z, bomb.radius, bomb.damage, 'fire', { big: true, knockback: 1.2 });
@@ -1212,9 +1275,10 @@ export class Run implements SkillHost, BuildView {
     }
     this.enemies.length = w;
     ageOut(this.explosions, dt, 0.5);
-    ageOut(this.arcs, dt, 0.14);
-    ageOut(this.bolts, dt, 0.12);
-    ageOut(this.muzzles, dt, 0.045);
+    ageOut(this.bolts, dt, EMP_CHARGE + 0.26);
+    ageOut(this.muzzles, dt, 0.1);
+    ageOut(this.impacts, dt, 0.07);
+    this.ageArcs(dt);
     ageOut(this.telegraphs, dt, 1e9);
     let tw = 0;
     for (const tel of this.telegraphs) {
@@ -1249,6 +1313,7 @@ export class Run implements SkillHost, BuildView {
     this.arcs.length = 0;
     this.explosions.length = 0;
     this.muzzles.length = 0;
+    this.impacts.length = 0;
     this.zones.length = 0;
     this.acid.length = 0;
     this.projectiles.length = 0;
@@ -1268,6 +1333,17 @@ export class Run implements SkillHost, BuildView {
     this.outcome = outcome;
     this.bursts.length = 0;
     this.events.push({ type: 'end', outcome });
+  }
+
+  private ageArcs(dt: number): void {
+    let w = 0;
+    for (const arc of this.arcs) {
+      arc.t += dt;
+      if (arc.t < arc.delay + 0.14) {
+        this.arcs[w++] = arc;
+      }
+    }
+    this.arcs.length = w;
   }
 
   private maybeTrail(p: Projectile): void {

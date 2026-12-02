@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   CapsuleGeometry,
   Color,
+  IcosahedronGeometry,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PlaneGeometry,
@@ -25,7 +26,7 @@ interface Breed {
 }
 
 /** Head height above the feet at scale 1, for HP bars and floating numbers. */
-export const MODEL_HEIGHT: Record<EnemyModel, number> = { walker: 1.75, runner: 1.65, brute: 2.3, mutant: 3.4 };
+export const MODEL_HEIGHT: Record<EnemyModel, number> = { walker: 1.75, runner: 1.65, brute: 2.3, mutant: 4.2, iron: 3.5 };
 
 const FROZEN = new Color(PALETTE.frozenTint);
 const SHOCKED = new Color(0xc9b8ff);
@@ -58,6 +59,7 @@ export class EnemyView {
   private readonly halos: Batch;
   private readonly ice: Batch;
   private readonly wings: Batch;
+  private readonly weak: Batch;
   private readonly color = new Color();
   private readonly tint = new Color();
   private _glbLoaded = false;
@@ -65,7 +67,7 @@ export class EnemyView {
   constructor() {
     const make = (model: EnemyModel, h: number, r: number, color: number, capacity: number): Breed => ({
       model,
-      path: `assets/models/${model === 'brute' ? 'enm_elite_brute' : model === 'mutant' ? 'boss_mutant' : `enm_${model}`}.glb`,
+      path: `assets/models/${model === 'brute' ? 'enm_elite_brute' : model === 'mutant' ? 'boss_mutant_beast' : model === 'iron' ? 'boss_iron_charger' : `enm_${model}`}.glb`,
       batch: new Batch(fallbackGeometry(h, r), new MeshLambertMaterial({ color, flatShading: true }), capacity),
       fallback: color,
     });
@@ -74,6 +76,7 @@ export class EnemyView {
       make('runner', 1.6, 0.3, 0x9b5a7a, 220),
       make('brute', 2.3, 0.7, 0x5f7d4a, 64),
       make('mutant', 3.2, 1.1, 0x8f3438, 2),
+      make('iron', 3.4, 1.05, 0x90b4d4, 2),
     ];
     const shadowMat = new MeshBasicMaterial({ map: blobShadowTexture(), transparent: true, depthWrite: false });
     this.shadows = new Batch(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat, 488);
@@ -82,10 +85,11 @@ export class EnemyView {
     const iceMat = new MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, flatShading: true });
     this.ice = new Batch(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), iceMat, 120);
     this.wings = new Batch(new BoxGeometry(0.7, 0.08, 0.28), glowMaterial(0.7), 160);
+    this.weak = new Batch(new IcosahedronGeometry(0.28, 0), glowMaterial(1), 4);
   }
 
   get objects(): Object3D[] {
-    return [this.shadows.mesh, ...this.breeds.map((b) => b.batch.mesh), this.halos.mesh, this.ice.mesh, this.wings.mesh];
+    return [this.shadows.mesh, ...this.breeds.map((b) => b.batch.mesh), this.halos.mesh, this.ice.mesh, this.wings.mesh, this.weak.mesh];
   }
 
   get glbLoaded(): boolean {
@@ -122,6 +126,7 @@ export class EnemyView {
     this.halos.begin();
     this.ice.begin();
     this.wings.begin();
+    this.weak.begin();
     for (const e of enemies) {
       const breed = this.breeds.find((b) => b.model === e.spec.model);
       if (!breed) {
@@ -154,7 +159,12 @@ export class EnemyView {
           this.color.lerp(WHITE, pose.flash).multiplyScalar(1 + (FLASH_BOOST - 1) * pose.flash);
         }
       }
-      breed.batch.push(e.x + pose.dx, pose.dy, e.z + pose.dz, Math.PI, pose.pitch, pose.roll, s * pose.sx, s * pose.sy, s * pose.sx, this.color);
+      const nudge = e.spec.boss === 'mutant' ? 0.35 : 0;
+      breed.batch.push(e.x + pose.dx, pose.dy, e.z + nudge + pose.dz, Math.PI, pose.pitch, pose.roll, s * pose.sx, s * pose.sy, s * pose.sx, this.color);
+      if (alive && e.spec.boss !== 'none') {
+        const hot = e.vulnerableT > 0 || e.flashT > 0;
+        this.weak.push(e.x, 1.55 * s, e.z + nudge + 0.7, 0, time * 2, 0, hot ? 1.35 : 1, hot ? 1.35 : 1, hot ? 1.35 : 1, GOLD);
+      }
       const air = e.spec.category === 'air' ? 0.6 : 1;
       const shadowScale = e.spec.radius * 2.6 * air * Math.min(pose.sx, 1);
       this.shadows.push(e.x, 0.011, e.z, 0, 0, 0, shadowScale, 1, shadowScale);
@@ -183,5 +193,6 @@ export class EnemyView {
     this.halos.end();
     this.ice.end();
     this.wings.end();
+    this.weak.end();
   }
 }

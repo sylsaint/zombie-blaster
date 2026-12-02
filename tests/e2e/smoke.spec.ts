@@ -228,7 +228,7 @@ test('AC-WEB-01~04: menu → level 1 → fire within 2 s → drag aim → 3-choi
   await expect(page.getByTestId('hud-level')).toHaveText('第 1 关');
   await expect(page.getByTestId('wall-hp')).toHaveText('1000/1000');
   await expect.poll(async () => (await debug(page)).audioUnlocked).toBe(true);
-  await expect.poll(async () => (await debug(page)).sfxLoaded).toBe(42);
+  await expect.poll(async () => (await debug(page)).sfxLoaded).toBe(45);
   await expect.poll(async () => (await debug(page)).bgmPlaying).toBe(true);
   expect((await debug(page)).bgmRate).toBe(1);
 
@@ -304,7 +304,7 @@ test('AC-WEB-01~04: menu → level 1 → fire within 2 s → drag aim → 3-choi
   expect(end.levelUps).toBeGreaterThanOrEqual(3);
   expect(end.drawCalls).toBeGreaterThan(0);
   expect(end.drawCalls).toBeLessThan(60);
-  expect(end.particles).toBeLessThanOrEqual(180);
+  expect(end.particles).toBeLessThanOrEqual(280);
   expect(end.damageNumbers).toBeLessThanOrEqual(30);
   expect(end.trauma).toBeLessThanOrEqual(1);
   expect(end.bgmPlaying).toBe(false);

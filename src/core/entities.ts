@@ -166,6 +166,15 @@ export interface Arc {
   /** Polyline through the chained enemies, in [x, z] pairs. */
   points: number[];
   t: number;
+  /** Seconds before the arc becomes visible (lightning chains step after the sky bolt). */
+  delay: number;
+}
+
+export interface Impact {
+  x: number;
+  z: number;
+  t: number;
+  element: Element;
 }
 
 export interface Bolt {

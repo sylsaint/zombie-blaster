@@ -4,7 +4,7 @@ import { eliteWaves } from '../../src/core/level';
 import { formatRewardLines } from '../../src/core/rewards';
 import { applyReward, armoryCost, defaultSave, metaBonus, nextStartCore, unlockedCores } from '../../src/core/save';
 import { skillImpl } from '../../src/core/skills/registry';
-import { IRON_BOSS, MUTANT_BOSS, VULN_DAMAGE, VULN_HIT_STOP, type Run, type RunEvent } from '../../src/core/sim';
+import { CRIT_HIT_STOP, EMP_CHARGE, EMP_HIT_STOP, IRON_BOSS, KILL_HIT_STOP, MUTANT_BOSS, VULN_DAMAGE, VULN_HIT_STOP, type Run, type RunEvent } from '../../src/core/sim';
 import { emptyRun, gameData, play } from '../helpers/data';
 
 const data = gameData();
@@ -322,12 +322,12 @@ describe('AC-EN-04 · bosses', () => {
 
 describe('AC-EN-01 · six level tables', () => {
   const spec = [
-    { index: 1, title: '城郊公路', waves: 6, grunts: 220, hp: 1, coins: 120, blueprints: 5, elites: [0, 0, 0, 0, 1, 0], boss: null, eliteHp: 2200 },
-    { index: 2, title: '废弃立交', waves: 7, grunts: 260, hp: 1.18, coins: 160, blueprints: 6, elites: [0, 0, 0, 1, 0, 0, 2], boss: null, eliteHp: 2800 },
-    { index: 3, title: '断桥防线', waves: 8, grunts: 280, hp: 1.38, coins: 220, blueprints: 8, elites: [0, 0, 0, 0, 1, 0, 0, 0], boss: 'iron_boss', eliteHp: 3600 },
-    { index: 4, title: '夜间高速', waves: 8, grunts: 300, hp: 1.6, coins: 280, blueprints: 10, elites: [0, 0, 0, 1, 0, 0, 1, 0], boss: null, eliteHp: 4200 },
-    { index: 5, title: '化工园区', waves: 9, grunts: 330, hp: 1.88, coins: 350, blueprints: 12, elites: [0, 0, 0, 1, 0, 0, 0, 2, 0], boss: null, eliteHp: 5400 },
-    { index: 6, title: '末日收费站', waves: 10, grunts: 360, hp: 2.2, coins: 500, blueprints: 20, elites: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0], boss: 'mutant_boss', eliteHp: 6800 },
+    { index: 1, title: '城郊公路', waves: 6, grunts: 320, hp: 1, coins: 120, blueprints: 5, elites: [0, 0, 0, 0, 1, 0], boss: null, eliteHp: 2200 },
+    { index: 2, title: '废弃立交', waves: 7, grunts: 380, hp: 1.18, coins: 160, blueprints: 6, elites: [0, 0, 0, 1, 0, 0, 2], boss: null, eliteHp: 2800 },
+    { index: 3, title: '断桥防线', waves: 8, grunts: 400, hp: 1.38, coins: 220, blueprints: 8, elites: [0, 0, 0, 0, 1, 0, 0, 0], boss: 'iron_boss', eliteHp: 3600 },
+    { index: 4, title: '夜间高速', waves: 8, grunts: 440, hp: 1.6, coins: 280, blueprints: 10, elites: [0, 0, 0, 1, 0, 0, 1, 0], boss: null, eliteHp: 4200 },
+    { index: 5, title: '化工园区', waves: 9, grunts: 480, hp: 1.88, coins: 350, blueprints: 12, elites: [0, 0, 0, 1, 0, 0, 0, 2, 0], boss: null, eliteHp: 5400 },
+    { index: 6, title: '末日收费站', waves: 10, grunts: 520, hp: 2.2, coins: 500, blueprints: 20, elites: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0], boss: 'mutant_boss', eliteHp: 6800 },
   ] as const;
 
   it.each(spec)('level $index $title matches progression.md', (row) => {
@@ -400,6 +400,47 @@ describe('AC-RW-03 · armory and the 6-level unlock', () => {
   it('first-clear coins are named inside the total', () => {
     expect(formatRewardLines({ stars: 3, coins: 360, blueprints: 5, firstClear: true, firstClearCoins: 180 })).toEqual(['金币 +360（含首通 +180）', '图纸 +5']);
     expect(formatRewardLines({ stars: 2, coins: 144, blueprints: 0, firstClear: false, firstClearCoins: 0 })).toEqual(['金币 +144']);
+  });
+});
+
+describe('AC-FX-05 · hit trauma without freezing ordinary shots', () => {
+  it('a normal bullet hit does not freeze, a crit does, and a grunt kill stops for 12 ms', () => {
+    const run = quiet();
+    const grunt = run.spawnEnemy('walker', { x: 0, z: -6 });
+    grunt.hp = 500;
+    run.damage(grunt, 20, 'physical', { bullet: true });
+    expect(run.events.some((e) => e.type === 'hitStop')).toBe(false);
+
+    const critRun = emptyRun(1, { seed: 1, meta: { critChance: 1 } });
+    const target = critRun.spawnEnemy('walker', { x: 0, z: -6 });
+    target.hp = 500;
+    critRun.damage(target, 20, 'physical', { bullet: true });
+    expect(critRun.events.some((e) => e.type === 'hitStop' && e.seconds === CRIT_HIT_STOP)).toBe(true);
+
+    const victim = run.spawnEnemy('walker', { x: 1, z: -6 });
+    victim.hp = 5;
+    run.events.length = 0;
+    run.damage(victim, 50, 'physical', { bullet: true });
+    expect(victim.state).toBe('dying');
+    expect(run.events.some((e) => e.type === 'hitStop' && e.seconds === KILL_HIT_STOP)).toBe(true);
+  });
+});
+
+describe('AC-FX-06 · lightning charges, then strikes, then chains', () => {
+  it('the primary bolt stops the sim for 40 ms and chains are delayed past the charge', () => {
+    const run = quiet();
+    silence(run);
+    run.applyCard('skill:emp');
+    for (let i = 0; i < 6; i++) {
+      const e = run.spawnEnemy('walker', { x: -2 + i * 0.8, z: -10 });
+      e.hp = 1e6;
+    }
+    const events = play(run, 0.7);
+    expect(events.some((e) => e.type === 'bolt')).toBe(true);
+    expect(events.some((e) => e.type === 'hitStop' && e.seconds === EMP_HIT_STOP)).toBe(true);
+    expect(run.arcs.length).toBeGreaterThan(0);
+    expect(run.arcs.every((a) => a.delay >= EMP_CHARGE + 0.06)).toBe(true);
+    expect(EMP_CHARGE).toBe(0.12);
   });
 });
 

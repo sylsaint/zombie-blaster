@@ -4,7 +4,7 @@
   "title": "城郊公路",
   "duration": 90,
   "hp_multiplier": 1.0,
-  "grunt_total": 220,
+  "grunt_total": 320,
   "elite_hp": 2200,
   "base_coins": 120,
   "first_clear_blueprints": 5,
@@ -22,82 +22,41 @@
     "hemi_intensity": 1.45
   },
   "waves": [
+    { "at": 0, "groups": [{ "enemy": "walker", "count": 12, "delay": 0, "over": 1.5 }] },
     {
-      "at": 0,
+      "at": 10,
       "groups": [
-        {
-          "enemy": "walker",
-          "count": 12,
-          "delay": 0,
-          "over": 1.5
-        }
+        { "enemy": "walker", "count": 36, "delay": 0, "over": 4 },
+        { "enemy": "runner", "count": 8, "delay": 0.4, "over": 3 }
       ]
     },
     {
-      "at": 12,
+      "at": 22,
       "groups": [
-        {
-          "enemy": "walker",
-          "count": 30,
-          "delay": 0,
-          "over": 10
-        }
+        { "enemy": "walker", "count": 42, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 14, "delay": 0.4, "over": 4 }
       ]
     },
     {
-      "at": 25,
+      "at": 36,
       "groups": [
-        {
-          "enemy": "walker",
-          "count": 36,
-          "delay": 0,
-          "over": 10
-        }
-      ]
-    },
-    {
-      "at": 38,
-      "groups": [
-        {
-          "enemy": "walker",
-          "count": 44,
-          "delay": 0,
-          "over": 12
-        }
+        { "enemy": "walker", "count": 48, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 16, "delay": 0.4, "over": 4 }
       ]
     },
     {
       "at": 52,
       "groups": [
-        {
-          "enemy": "walker",
-          "count": 40,
-          "delay": 0,
-          "over": 11
-        },
-        {
-          "enemy": "elite",
-          "count": 1,
-          "delay": 5,
-          "over": 0
-        }
+        { "enemy": "walker", "count": 44, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 16, "delay": 0.4, "over": 4 },
+        { "enemy": "elite", "count": 1, "delay": 2, "over": 0 }
       ]
     },
     {
-      "at": 67,
+      "at": 68,
       "groups": [
-        {
-          "enemy": "walker",
-          "count": 38,
-          "delay": 0,
-          "over": 11
-        },
-        {
-          "enemy": "runner",
-          "count": 20,
-          "delay": 3,
-          "over": 8
-        }
+        { "enemy": "walker", "count": 52, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 32, "delay": 0.4, "over": 4 }
       ]
     }
   ]

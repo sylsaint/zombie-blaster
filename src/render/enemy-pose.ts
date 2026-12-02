@@ -1,8 +1,8 @@
 import { CORPSE_TIME, HIT_FLASH_TIME, SQUASH_TIME } from '../core/sim';
 import type { Enemy } from '../core/entities';
 
-/** feel.md: squash-and-stretch to scale (1.15, 0.85, 1.15), springing back over 80 ms. */
-export const SQUASH = 0.15;
+/** Art v0.4: squash-and-stretch to scale (1.28, 0.72, 1.28). */
+export const SQUASH = 0.28;
 /** Hit flash drives instanceColor above white; 2.6 reads as a pure white flash on the palette. */
 export const FLASH_BOOST = 2.6;
 

@@ -5,7 +5,7 @@ export const ENEMY_CATEGORIES = ['ground', 'air'] as const;
 export type EnemyCategory = (typeof ENEMY_CATEGORIES)[number];
 
 /** Low-poly model families the renderer knows how to draw (docs/art/web-defense-art-spec.md §5). */
-export const ENEMY_MODELS = ['walker', 'runner', 'brute', 'mutant'] as const;
+export const ENEMY_MODELS = ['walker', 'runner', 'brute', 'mutant', 'iron'] as const;
 export type EnemyModel = (typeof ENEMY_MODELS)[number];
 
 export const ENEMY_ROLES = ['grunt', 'bomber'] as const;

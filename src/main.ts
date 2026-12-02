@@ -1,5 +1,6 @@
 import './style.css';
 import { AudioEngine, BGM_RAGE_RATE, comboRate } from './audio/audio-engine';
+import { CRIT_TRAUMA, EMP_TRAUMA, HIT_TRAUMA, KILL_TRAUMA } from './core/sim';
 import type { GameData } from './core/data';
 import { Game, MAX_STEP } from './core/game';
 import type { RunEvent } from './core/sim';
@@ -37,6 +38,8 @@ const GRANTS = (new URLSearchParams(window.location.search).get('grant') ?? '')
   .split(',')
   .map((id) => id.trim())
   .filter((id) => id.length > 0);
+/** `?drill=iron` drops the level-3 boss to phase 2 as soon as it appears, for the telegraph test. */
+const DRILL = new URLSearchParams(window.location.search).get('drill');
 
 const store = new SaveStore();
 const audio = new AudioEngine(BASE);
@@ -153,6 +156,22 @@ function measureXpTarget(): void {
   }
 }
 
+/** Short Android Chrome tap. Skipped when shake is off, and on every other browser. */
+function buzz(ms: number): void {
+  if (!view?.shake.enabled) {
+    return;
+  }
+  const ua = navigator.userAgent;
+  if (!/Android/i.test(ua) || !/Chrome|Chromium/i.test(ua)) {
+    return;
+  }
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // Vibration is optional and may throw if the document is hidden.
+  }
+}
+
 function skillCue(id: string): SfxId {
   switch (id) {
     case 'thermobaric':
@@ -177,11 +196,17 @@ function onRunEvent(e: RunEvent): void {
     case 'hit': {
       const p = stagePoint(e.x, e.elite ? 3.6 : 1.9, e.z);
       fx.numbers.spawn(String(Math.round(e.amount)), p.x, p.y, numberStyle(e.element, e.crit));
-      view?.burst(e.crit ? 'crit' : 'hit', e.x, 1.0, e.z);
-      audio.play('hit');
+      view?.burst('hit', e.x, 1.0, e.z, 6);
       if (e.crit) {
+        view?.burst('crit', e.x, 1.15, e.z, 4);
+        view?.addTrauma(CRIT_TRAUMA);
         audio.play('hitMetal');
+        buzz(20);
+      } else {
+        view?.addHitTrauma(HIT_TRAUMA);
+        buzz(12);
       }
+      audio.play('hit');
       break;
     }
     case 'kill': {
@@ -192,30 +217,35 @@ function onRunEvent(e: RunEvent): void {
         fx.orbs.spawn(p.x + i * 6, p.y);
       }
       if (e.elite) {
-        view?.burst('gold', e.x, 1.4, e.z);
-        view?.addTrauma(0.5);
+        view?.burst('gold', e.x, 1.4, e.z, 16);
+        view?.addTrauma(0.45);
         audio.play('explosionL');
         banner('精英击杀！', 'info', 0.36);
+      } else {
+        view?.addTrauma(KILL_TRAUMA);
+        view?.burst('crit', e.x, 0.9, e.z, 6);
+        buzz(28);
       }
       break;
     }
     case 'explosion':
       if (e.big) {
-        view?.burst('explosion', e.x, 0.6, e.z);
-        view?.addTrauma(e.radius > 3.5 ? 0.3 : 0.2);
-        audio.play(e.radius > 3.5 ? 'explosionL' : 'explosionM');
+        view?.burst('explosion', e.x, 0.6, e.z, e.element === 'fire' ? 16 : 12);
+        view?.addTrauma(e.element === 'fire' ? 0.32 : e.radius > 3.5 ? 0.3 : 0.25);
+        audio.play(e.element === 'fire' ? 'thermobaric' : e.radius > 3.5 ? 'explosionL' : 'explosionM');
       } else {
         view?.burst('explosion', e.x, 0.6, e.z, 4);
         audio.play('explosionS', { volume: 0.6 });
       }
       break;
     case 'chain':
-      audio.play('warning');
-      audio.play('explosionS', { volume: 0.7 });
+      audio.play('lightning', { rate: 1.15, volume: 0.55 });
+      view?.addTrauma(0.12);
       break;
     case 'bolt':
-      view?.burst('electric', e.x, 0.6, e.z);
-      view?.addTrauma(0.08);
+      view?.burst('electric', e.x, 1.2, e.z, 8);
+      view?.addTrauma(EMP_TRAUMA);
+      audio.play('lightning');
       break;
     case 'freeze':
       view?.burst('ice', e.x, 0.9, e.z);
@@ -258,9 +288,18 @@ function onRunEvent(e: RunEvent): void {
       break;
     case 'skill':
       overlay.castSkill(e.id);
-      audio.play(skillCue(e.id), e.id === 'dry_ice' ? { rate: 1.2, exact: true } : {});
-      if (e.id === 'armored_car') {
-        view?.addTrauma(0.22);
+      if (e.id === 'dry_ice') {
+        audio.play('iceShatter');
+      } else if (e.id === 'armored_car') {
+        audio.play('bossSlam');
+        view?.addTrauma(0.32);
+      } else if (e.id === 'fuel_bomb') {
+        view?.addTrauma(0.38);
+      } else if (e.id === 'tornado') {
+        audio.play('warning');
+        view?.addTrauma(0.28);
+      } else if (e.id !== 'thermobaric' && e.id !== 'emp') {
+        audio.play(skillCue(e.id));
       }
       break;
     case 'bossSpawn':
@@ -377,6 +416,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
 let last = performance.now();
+let drilled = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     game?.pause();
@@ -439,6 +479,17 @@ function frame(now: number): void {
     g.update(step);
     remaining -= step;
   }
+  if (DRILL === 'iron') {
+    const boss = g.run.boss();
+    if (boss && boss.spec.boss === 'iron') {
+      if (!drilled) {
+        boss.hp = Math.min(boss.hp, boss.maxHp * 0.49);
+        drilled = true;
+      } else if (boss.bossPhase >= 2 && boss.vulnerableT <= 0) {
+        boss.hp = Math.max(boss.hp, boss.maxHp * 0.35);
+      }
+    }
+  }
   const run = g.run;
   const inRun = g.screen !== 'menu';
   bars.length = 0;
@@ -448,6 +499,7 @@ function frame(now: number): void {
       wave: run.wavesStarted,
       waveCount: run.waveCount,
       xpLevel: run.levelUps + 1,
+      gunLevel: run.gunLevel,
       xpRatio: run.xp / run.xpToNext,
       progress: run.progress,
       elite: elite ? elite.hp / elite.maxHp : null,
@@ -500,6 +552,7 @@ exposeDebug(() => {
     xp: run?.xp ?? 0,
     xpToNext: run?.xpToNext ?? 0,
     levelUps: run?.levelUps ?? 0,
+    gunLevel: run?.gunLevel ?? 0,
     upgradesOffered: g?.upgradesOffered ?? 0,
     offer: g?.offer?.cards.map((c) => c.id) ?? [],
     offerSource: g?.offer?.source ?? null,

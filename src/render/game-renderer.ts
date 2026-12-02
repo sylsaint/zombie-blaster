@@ -136,12 +136,23 @@ export class GameRenderer {
       console.warn('[zombie-blaster] palette.png unavailable:', err);
     }
     const cache = new GeometryCache(baseUrl);
-    const results = await Promise.all([this.wall.load(cache, this.palette), this.hero.load(cache, this.palette), this.enemies.load(cache, this.palette), this.effects.loadCar(cache, this.palette)]);
+    const results = await Promise.all([
+      this.wall.load(cache, this.palette),
+      this.hero.load(cache, this.palette),
+      this.enemies.load(cache, this.palette),
+      this.effects.loadCar(cache, this.palette),
+      this.battlefield.loadProps(cache, this.palette),
+    ]);
     return results.slice(0, 3).every(Boolean);
   }
 
   addTrauma(amount: number): void {
     this.shake.add(amount);
+  }
+
+  /** Ordinary hits stack only up to the burst cap. */
+  addHitTrauma(amount: number): void {
+    this.shake.addHit(amount);
   }
 
   recoil(): void {
@@ -205,6 +216,10 @@ export class GameRenderer {
 
     const run = inRun ? state.run : null;
     this.wall.update(run ? run.wallRatio : 1, state.time, state.dt);
+    if (run) {
+      const element = run.affixLevel('frost_rounds') > 0 ? 'ice' : run.affixLevel('shock_rounds') > 0 ? 'electric' : run.affixLevel('blast_rounds') > 0 ? 'fire' : 'physical';
+      this.hero.setGun(run.gunLevel, element);
+    }
     this.hero.update(run ? run.aimAngle : 0, state.time, state.dt, !run);
     this.hero.muzzle(this.muzzle);
     this.enemies.update(run ? run.enemies : [], run ? run.time : state.time, state.screen !== 'result');

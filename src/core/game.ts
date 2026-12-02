@@ -16,7 +16,7 @@ import {
   type ArmoryTrackId,
   type SaveData,
 } from './save';
-import { Run, type OfferSource, type RunEvent } from './sim';
+import { CRIT_HIT_STOP, Run, type OfferSource, type RunEvent } from './sim';
 
 export type Screen = 'menu' | 'playing' | 'upgrade' | 'paused' | 'result';
 
@@ -77,6 +77,8 @@ export class Game {
   private _result: RunResult | null = null;
   private slowdown = -1;
   private hitStop = 0;
+  /** Small crit/kill stops cannot retrigger until this gap elapses (art v0.4: ≥ 40 ms). */
+  private stopGap = 0;
   private endT = -1;
   private rouletteLeft = 0;
   private rouletteTotal = 0;
@@ -301,7 +303,13 @@ export class Game {
     }
     if (this.hitStop > 0) {
       this.hitStop = Math.max(0, this.hitStop - step);
+      if (this.hitStop === 0) {
+        this.stopGap = 0.04;
+      }
       return;
+    }
+    if (this.stopGap > 0) {
+      this.stopGap = Math.max(0, this.stopGap - step);
     }
     if (this.slowdown < 0 && this._run.pending.length > 0) {
       this.slowdown = 0;
@@ -419,7 +427,10 @@ export class Game {
     const events = this._run.events.splice(0);
     for (const event of events) {
       if (event.type === 'hitStop') {
-        this.hitStop = Math.max(this.hitStop, event.seconds);
+        const small = event.seconds <= CRIT_HIT_STOP;
+        if (!(small && this.stopGap > 0 && this.hitStop <= 0)) {
+          this.hitStop = Math.max(this.hitStop, event.seconds);
+        }
       }
       this.emit({ type: 'run', event });
     }
@@ -443,6 +454,7 @@ export class Game {
     this._result = null;
     this.slowdown = -1;
     this.hitStop = 0;
+    this.stopGap = 0;
     this.endT = -1;
     this.rouletteLeft = 0;
     this.rouletteTotal = 0;

@@ -23,6 +23,8 @@ export interface ZbDebug {
   readonly xpToNext: number;
   /** Level-ups earned this run. */
   readonly levelUps: number;
+  /** Sum of gun-affix stacks (枪械 Lv). */
+  readonly gunLevel: number;
   readonly upgradesOffered: number;
   /** Card ids on the open upgrade modal, empty when closed. */
   readonly offer: readonly string[];
@@ -77,7 +79,7 @@ declare global {
 const KEYS = [
   'screen', 'level', 'time', 'wallHp', 'wallMax', 'shockwaveFired', 'aimMode', 'aimAngle', 'enemiesAlive', 'spawned',
   'kills', 'shotsFired', 'wave', 'waveCount', 'xp', 'xpToNext', 'levelUps', 'upgradesOffered', 'offer', 'offerSource',
-  'skills', 'affixes', 'timeScale', 'hitStopping', 'result', 'stars', 'coins', 'blueprints', 'unlocked', 'paused',
+  'skills', 'affixes', 'gunLevel', 'timeScale', 'hitStopping', 'result', 'stars', 'coins', 'blueprints', 'unlocked', 'paused',
   'audioUnlocked', 'audioState', 'sfxLoaded', 'bgmLoaded', 'bgmPlaying', 'bgmRate', 'muted', 'shake', 'trauma',
   'damageNumbers', 'particles', 'drawCalls', 'rendererReady', 'glbLoaded', 'wallGlbLoaded', 'dataReady',
   'bossPhase', 'bossWindup', 'bossWindupKind', 'bossVulnerable', 'bossRage', 'airAlive', 'bombersAlive', 'rams', 'bolts', 'zones',

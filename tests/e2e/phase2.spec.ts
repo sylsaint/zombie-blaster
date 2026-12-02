@@ -168,7 +168,7 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
     startCore: null,
     settings: { muted: true, shake: false },
   });
-  await page.goto('./?speed=2&grant=dry_ice');
+  await page.goto('./?speed=2&grant=dry_ice&drill=iron');
   await waitForBoot(page);
   await tapSettled(page, 'start-btn');
   let shotBoss = false;
@@ -309,6 +309,39 @@ test('level 6 chapter boss reaches a rage phase and speeds the BGM', async ({ pa
   expect(rage.bgmRate).toBeCloseTo(1.08);
   expect(rage.bossWindupKind === '' || rage.bossWindup >= 0).toBe(true);
   await shot(page, 'level6-rage.png');
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('the first upgrade shows a gun affix and a skill, then lightning falls from the sky', async ({ page }) => {
+  test.setTimeout(60_000);
+  const problems = watchProblems(page);
+  await page.goto('./?grant=emp');
+  await waitForBoot(page);
+  await tapSettled(page, 'start-btn');
+  let shotBolt = false;
+  await expect
+    .poll(async () => {
+      const d = await debug(page);
+      if (d.screen === 'playing' && d.bolts > 0 && !shotBolt) {
+        shotBolt = true;
+        await page.waitForTimeout(160);
+        await shot(page, 'lightning-strike.png');
+      }
+      return d.screen === 'upgrade';
+    }, { timeout: 20_000, intervals: [40] })
+    .toBe(true);
+  expect(shotBolt).toBe(true);
+  const offer = (await debug(page)).offer;
+  const quality = ['affix:burst', 'affix:volley', 'affix:split'];
+  expect(offer.some((id) => quality.includes(id))).toBe(true);
+  expect(offer.some((id) => id.startsWith('skill:'))).toBe(true);
+  await shot(page, 'upgrade-gun-and-skill.png');
+  const gunIndex = Math.max(0, offer.findIndex((id) => quality.includes(id)));
+  await tapSettled(page, `upgrade-card-${gunIndex}`);
+  await expect.poll(async () => (await debug(page)).screen).toBe('playing');
+  await expect.poll(async () => (await debug(page)).gunLevel).toBeGreaterThan(0);
+  await page.waitForTimeout(700);
+  await shot(page, 'gun-barrage.png');
   expect(problems, problems.join('\n')).toEqual([]);
 });
 

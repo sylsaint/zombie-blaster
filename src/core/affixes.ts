@@ -6,6 +6,10 @@ export type Rarity = (typeof RARITIES)[number];
 
 /** Gun affixes have fixed behaviour in the simulation; their numbers come from affixes.json. */
 export const AFFIX_IDS = ['burst', 'volley', 'power', 'pierce', 'split', 'blast_rounds', 'frost_rounds', 'shock_rounds', 'repair'] as const;
+/** Gun cards that count toward 枪械 Lv and the v0.3.1 offer guarantee. Repair is a wall card. */
+export const GUN_AFFIXES = ['burst', 'volley', 'power', 'pierce', 'split', 'blast_rounds', 'frost_rounds', 'shock_rounds'] as const;
+/** First-offer gun-quality cards (feel-tuning §2): 连发 / 齐射 / 次级分裂. */
+export const GUN_QUALITY = ['burst', 'volley', 'split'] as const;
 export type AffixId = (typeof AFFIX_IDS)[number];
 
 /** Parameters each affix must define. */

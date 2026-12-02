@@ -38,6 +38,8 @@ export interface HudView {
   wave: number;
   waveCount: number;
   xpLevel: number;
+  /** Sum of gun-affix stacks this run. */
+  gunLevel: number;
   xpRatio: number;
   progress: number;
   elite: number | null;
@@ -288,6 +290,7 @@ export class Overlay {
         this.pop('xp-level');
       }
     }
+    this.text('gun-level', `枪械 Lv.${view.gunLevel}`);
     this.width('xp-fill', view.xpRatio);
     this.width('progress-fill', view.progress);
     this.setElite(view.elite);

@@ -1,5 +1,6 @@
-import { BoxGeometry, Color, ConeGeometry, Group, Mesh, MeshLambertMaterial, PlaneGeometry } from 'three';
+import { BoxGeometry, Color, ConeGeometry, Group, InstancedMesh, Mesh, MeshLambertMaterial, Object3D, PlaneGeometry, type BufferGeometry, type Texture } from 'three';
 import type { LevelTheme } from '../core/level';
+import { paletteMaterial, type GeometryCache } from './assets';
 import { Batch } from './batch';
 import { mix, shade } from './palette';
 
@@ -32,6 +33,9 @@ export class Battlefield {
   private readonly blocks: Batch;
   private readonly propColor = new Color();
   private themeKey = '';
+  private readonly propGeo = new Map<number, BufferGeometry>();
+  private propMesh: InstancedMesh | null = null;
+  private readonly propDummy = new Object3D();
 
   constructor() {
     const shoulder = new Mesh(new PlaneGeometry(140, NEAR_Z - FAR_Z + 40).rotateX(-Math.PI / 2), this.shoulderMat);
@@ -56,6 +60,35 @@ export class Battlefield {
     this.group.add(shoulder, road, ...rails, this.marks.mesh, this.posts.mesh, this.cones.mesh, this.blocks.mesh);
   }
 
+  /** Roadside kits for levels 3–6. A missing file keeps the procedural props and warns once. */
+  async loadProps(cache: GeometryCache, palette: Texture | null): Promise<boolean> {
+    const files: Record<number, string> = {
+      3: 'assets/models/prop_lvl3_broken_bridge.glb',
+      4: 'assets/models/prop_lvl4_night_highway.glb',
+      5: 'assets/models/prop_lvl5_chemical_plant.glb',
+      6: 'assets/models/prop_lvl6_toll_station.glb',
+    };
+    try {
+      await Promise.all(
+        Object.entries(files).map(async ([level, file]) => {
+          this.propGeo.set(Number(level), await cache.get(file));
+        }),
+      );
+      const geo = this.propGeo.get(3);
+      if (!geo) {
+        return false;
+      }
+      this.propMesh = new InstancedMesh(geo, paletteMaterial(palette, 0xffffff), 8);
+      this.propMesh.count = 0;
+      this.propMesh.frustumCulled = false;
+      this.group.add(this.propMesh);
+      return true;
+    } catch (err) {
+      console.warn('[zombie-blaster] level prop GLB unavailable:', err);
+      return false;
+    }
+  }
+
   /** Applies a level theme. `layout` is the level index: 1 suburban, 2 overpass, 3 broken bridge, 4 night highway, 5 chemical plant, 6 toll plaza. */
   applyTheme(theme: LevelTheme, layout: number): void {
     const key = `${layout}:${theme.ground}:${theme.lane}:${theme.rail}`;
@@ -70,6 +103,33 @@ export class Battlefield {
     this.fillMarks(layout);
     this.fillPosts();
     this.fillProps(theme, layout);
+    this.placeKits(layout);
+  }
+
+  /** Right-shoulder kits at x = ±5.05, mirrored, one pair every 9 m. */
+  private placeKits(layout: number): void {
+    const mesh = this.propMesh;
+    const geo = this.propGeo.get(layout);
+    if (!mesh || !geo) {
+      if (mesh) {
+        mesh.count = 0;
+      }
+      return;
+    }
+    mesh.geometry = geo;
+    let n = 0;
+    for (const z of [-2, -11, -20]) {
+      for (const side of [1, -1]) {
+        this.propDummy.position.set(side * 5.05, 0, z);
+        this.propDummy.rotation.set(0, 0, 0);
+        this.propDummy.scale.set(side, 1, 1);
+        this.propDummy.updateMatrix();
+        mesh.setMatrixAt(n, this.propDummy.matrix);
+        n++;
+      }
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   private fillMarks(layout: number): void {

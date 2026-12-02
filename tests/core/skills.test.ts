@@ -342,6 +342,30 @@ describe('AC-SK-04 · skill cap and the registry', () => {
   });
 });
 
+describe('AC-SK-06 · gun affixes show up beside skills', () => {
+  const data = gameData();
+  const quality = ['affix:burst', 'affix:volley', 'affix:split'];
+  const guns = ['affix:burst', 'affix:volley', 'affix:power', 'affix:pierce', 'affix:split'];
+
+  it('the first offer has one gun-quality affix and one new skill', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const cards = drawOffer(new Rng(seed), data, build(), true);
+      expect(cards).toHaveLength(3);
+      expect(cards.some((c) => quality.includes(c.id))).toBe(true);
+      expect(cards.some((c) => c.kind === 'skill')).toBe(true);
+    }
+  });
+
+  it('later offers keep a gun affix until the run has three gun stacks', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const cards = drawOffer(new Rng(seed), data, build({ affixes: { burst: 1 } }), false);
+      expect(cards.some((c) => guns.includes(c.id))).toBe(true);
+    }
+    const stocked = drawOffer(new Rng(3), data, build({ affixes: { burst: 2, volley: 1 } }), false);
+    expect(stocked).toHaveLength(3);
+  });
+});
+
 describe('AC-SK-05 · 精英轮盘', () => {
   it('rolls 1–3 picks with the 70 / 25 / 5 weights', () => {
     const run = emptyRun(1, { seed: 123 });

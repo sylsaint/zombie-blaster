@@ -49,6 +49,9 @@ export const SFX = {
   bossSlam: cue(['sfx_boss_slam'], 1, 0.3, 0.6),
   bossCharge: cue(['sfx_boss_charge'], 1, 0.3, 0.6),
   bossStun: cue(['sfx_boss_stun'], 1, 0.3, 0.55),
+  lightning: cue(['sfx_lightning_crack'], 2, 0.08, 0.62),
+  thermobaric: cue(['sfx_thermobaric_boom'], 2, 0.12, 0.7),
+  iceShatter: cue(['sfx_ice_shatter'], 3, 0.06, 0.5),
 } as const satisfies Record<string, SfxCue>;
 
 export type SfxId = keyof typeof SFX;

@@ -2,8 +2,8 @@ import { BoxGeometry, Color, MeshBasicMaterial } from 'three';
 import { Batch } from './batch';
 import { PALETTE } from './palette';
 
-/** Art spec §4.3: one shared cube pool of 180 (the oldest particle is recycled when full). */
-export const PARTICLE_POOL = 180;
+/** Art spec v0.4: one shared cube pool of 280 (the oldest particle is recycled when full). */
+export const PARTICLE_POOL = 280;
 const GRAVITY = -14;
 
 export type BurstKind = 'hit' | 'kill' | 'crit' | 'explosion' | 'ice' | 'electric' | 'gold' | 'ember' | 'acid' | 'wall';
@@ -18,8 +18,8 @@ interface BurstSpec {
 }
 
 export const BURSTS: Record<BurstKind, BurstSpec> = {
-  hit: { colors: [PALETTE.hit], count: [2, 3], speed: 3, up: 2.5, size: 0.12, life: 0.35 },
-  kill: { colors: [PALETTE.hit, 0x4f9a3a], count: [6, 6], speed: 4.5, up: 4, size: 0.16, life: 0.5 },
+  hit: { colors: [PALETTE.hit], count: [5, 6], speed: 3.4, up: 2.8, size: 0.13, life: 0.4 },
+  kill: { colors: [PALETTE.hit, 0x4f9a3a], count: [10, 12], speed: 5, up: 4.5, size: 0.16, life: 0.55 },
   crit: { colors: [PALETTE.crit], count: [4, 4], speed: 4.2, up: 3.5, size: 0.14, life: 0.4 },
   explosion: { colors: [PALETTE.explosion, PALETTE.fireGold], count: [12, 12], speed: 7.5, up: 6, size: 0.2, life: 0.55 },
   ice: { colors: [PALETTE.iceLight, PALETTE.ice], count: [6, 6], speed: 3.5, up: 3, size: 0.15, life: 0.45 },

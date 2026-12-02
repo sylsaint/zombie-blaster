@@ -555,6 +555,12 @@ body {
   gap: 8px;
 }
 
+.xp__gun {
+  font-size: 13px;
+  color: var(--gold);
+  margin-left: 6px;
+}
+
 .xp__level {
   min-width: 52px;
   font-size: 18px;

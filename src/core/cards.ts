@@ -1,4 +1,4 @@
-import { AFFIX_IDS, type AffixId, type AffixSpec, type Rarity } from './affixes';
+import { AFFIX_IDS, GUN_AFFIXES, GUN_QUALITY, type AffixId, type AffixSpec, type Rarity } from './affixes';
 import type { CombatConfig, Element } from './config';
 import type { Rng } from './rng';
 import type { SkillSpec } from './skills/types';
@@ -45,8 +45,9 @@ const RARITY_WEIGHT: Record<Rarity, number> = { blue: 1, purple: 1, gold: 0.8 };
 const ELEMENTAL_AFFIX_WEIGHT = 1.3;
 const NEW_SKILL_WEIGHT = 1.4;
 const UPGRADE_WEIGHT = 1.1;
-/** First level-up guarantee (combat-and-skills.md §2): a new active skill or one of these. */
-const FIRST_PICK_AFFIXES: readonly AffixId[] = ['burst', 'volley', 'split'];
+/** Gun-quality cards forced onto the first offer (feel-tuning v0.3.1 §2). */
+const QUALITY: ReadonlySet<string> = new Set(GUN_QUALITY);
+const GUN: ReadonlySet<string> = new Set(GUN_AFFIXES);
 
 function repairWeight(wallRatio: number): number {
   if (wallRatio < 0.5) {
@@ -146,13 +147,78 @@ function takeWeighted(rng: Rng, pool: Weighted[]): Card | null {
   return picked?.card ?? null;
 }
 
-function isFirstPick(card: Card): boolean {
-  return card.kind === 'skill' || FIRST_PICK_AFFIXES.some((id) => card.id === `affix:${id}`);
+function isGunCard(card: Card): boolean {
+  return card.kind === 'affix' && GUN.has(card.id.slice('affix:'.length));
+}
+
+function isQualityCard(card: Card): boolean {
+  return card.kind === 'affix' && QUALITY.has(card.id.slice('affix:'.length));
+}
+
+/** Sum of gun-affix stacks currently on the build. */
+export function gunAffixStacks(build: BuildView): number {
+  return GUN_AFFIXES.reduce((sum, id) => sum + build.affixLevel(id), 0);
+}
+
+/** Pull one weighted card matching `pred` out of `pool` (and out of the pool). */
+function pullWhere(rng: Rng, pool: Weighted[], pred: (card: Card) => boolean): Card | null {
+  const index: number[] = [];
+  for (let i = 0; i < pool.length; i++) {
+    const row = pool[i];
+    if (row && pred(row.card)) {
+      index.push(i);
+    }
+  }
+  if (index.length === 0) {
+    return null;
+  }
+  const total = index.reduce((s, i) => s + (pool[i]?.weight ?? 0), 0);
+  let roll = total > 0 ? rng.next() * total : 0;
+  let pick = index[index.length - 1] ?? 0;
+  if (total > 0) {
+    for (const i of index) {
+      roll -= pool[i]?.weight ?? 0;
+      if (roll < 0) {
+        pick = i;
+        break;
+      }
+    }
+  } else {
+    pick = index[rng.int(index.length)] ?? pick;
+  }
+  const [row] = pool.splice(pick, 1);
+  return row?.card ?? null;
 }
 
 /**
- * Draws up to `count` distinct cards. The first offer of a run always holds at least one new
- * active skill or 连发 / 齐射 / 分裂. Zero-weight cards only fill slots nothing else can.
+ * Once the run already has 3 gun affixes, gun cards keep at least 30% of the live weight
+ * (feel-tuning §2). Scaling up is a no-op when they are already that common.
+ */
+function ensureGunWeight(pool: Weighted[]): void {
+  let gun = 0;
+  let rest = 0;
+  for (const row of pool) {
+    if (isGunCard(row.card)) {
+      gun += row.weight;
+    } else {
+      rest += row.weight;
+    }
+  }
+  if (gun <= 0 || rest <= 0 || gun / (gun + rest) >= 0.3) {
+    return;
+  }
+  const scale = ((0.3 / 0.7) * rest) / gun;
+  for (const row of pool) {
+    if (isGunCard(row.card)) {
+      row.weight *= scale;
+    }
+  }
+}
+
+/**
+ * Draws up to `count` distinct cards (AC-SK-06). The first offer holds one gun-quality affix
+ * (连发 / 齐射 / 分裂) and one new active skill. Later offers hold a gun affix until the run has
+ * three of them. Zero-weight cards only fill slots nothing else can.
  */
 export function drawOffer(rng: Rng, tables: CardTables, build: BuildView, first: boolean, count = 3): Card[] {
   const all = eligibleCards(tables, build);
@@ -160,15 +226,21 @@ export function drawOffer(rng: Rng, tables: CardTables, build: BuildView, first:
   const spare = all.filter((w) => w.weight <= 0);
   const picked: Card[] = [];
   if (first) {
-    const core = live.filter((w) => isFirstPick(w.card));
-    const card = takeWeighted(rng, core);
-    if (card) {
-      picked.push(card);
-      live.splice(
-        live.findIndex((w) => w.card.id === card.id),
-        1,
-      );
+    const quality = pullWhere(rng, live, isQualityCard);
+    if (quality) {
+      picked.push(quality);
     }
+    const skill = pullWhere(rng, live, (card) => card.kind === 'skill');
+    if (skill) {
+      picked.push(skill);
+    }
+  } else if (gunAffixStacks(build) < 3) {
+    const gun = pullWhere(rng, live, isGunCard);
+    if (gun) {
+      picked.push(gun);
+    }
+  } else {
+    ensureGunWeight(live);
   }
   while (picked.length < count) {
     const card = takeWeighted(rng, live.length > 0 ? live : spare);
