@@ -76,7 +76,7 @@ function hash(n: number): number {
 }
 
 /**
- * Portrait highway: asphalt between two guard rails, scrolling lane dashes, rail posts and
+ * Portrait highway: cream deck between two teal guard rails, scrolling lane dashes, rail posts and
  * low roadside props. Everything repeated is one InstancedMesh, so the whole road is a handful of draw calls.
  */
 export class Highway {
@@ -98,34 +98,39 @@ export class Highway {
     shoulder.position.set(0, -0.01, (ROAD_NEAR + ROAD_FAR) / 2);
     this.group.add(shoulder);
 
-    const road = new Mesh(new PlaneGeometry(innerHalf * 2, ROAD_LENGTH), lambert(PALETTE.asphalt));
+    const road = new Mesh(new PlaneGeometry(innerHalf * 2, ROAD_LENGTH), lambert(PALETTE.cream));
     road.rotation.x = -Math.PI / 2;
     road.position.set(0, 0, (ROAD_NEAR + ROAD_FAR) / 2);
     this.group.add(road);
 
-    const edgeMat = new MeshBasicMaterial({ color: PALETTE.cream });
+    const edgeMat = new MeshBasicMaterial({ color: PALETTE.offWhite });
     for (const side of [-1, 1]) {
-      const edge = new Mesh(new PlaneGeometry(0.14, ROAD_LENGTH), edgeMat);
+      const edge = new Mesh(new PlaneGeometry(0.16, ROAD_LENGTH), edgeMat);
       edge.rotation.x = -Math.PI / 2;
       edge.position.set(side * (innerHalf - 0.3), 0.005, (ROAD_NEAR + ROAD_FAR) / 2);
       this.group.add(edge);
     }
 
-    const railMat = lambert(PALETTE.metal);
+    // Guard rails sit low (top at ~0.6 m) so they never cover the gate numbers from the gameplay camera.
+    const railMat = lambert(PALETTE.teal);
+    const capMat = lambert(PALETTE.deepTeal);
     for (const side of [-1, 1]) {
-      const rail = new Mesh(new BoxGeometry(LANE.railHalf * 2, 0.22, ROAD_LENGTH), railMat);
+      const rail = new Mesh(new BoxGeometry(LANE.railHalf * 2, 0.26, ROAD_LENGTH), railMat);
       rail.position.set(side * LANE.railX, 0.42, (ROAD_NEAR + ROAD_FAR) / 2);
       this.group.add(rail);
-      const stripe = new Mesh(new BoxGeometry(LANE.railHalf * 2 + 0.01, 0.06, ROAD_LENGTH), lambert(PALETTE.debuffPink));
-      stripe.position.set(side * LANE.railX, 0.42, (ROAD_NEAR + ROAD_FAR) / 2);
-      this.group.add(stripe);
+      const cap = new Mesh(new BoxGeometry(LANE.railHalf * 2 + 0.04, 0.06, ROAD_LENGTH), capMat);
+      cap.position.set(side * LANE.railX, 0.58, (ROAD_NEAR + ROAD_FAR) / 2);
+      this.group.add(cap);
+      const base = new Mesh(new BoxGeometry(LANE.railHalf * 2 + 0.1, 0.12, ROAD_LENGTH), capMat);
+      base.position.set(side * LANE.railX, 0.06, (ROAD_NEAR + ROAD_FAR) / 2);
+      this.group.add(base);
     }
 
-    const dashGeo = new PlaneGeometry(0.16, DASH_LENGTH).rotateX(-Math.PI / 2);
-    this.addRow(new ScrollingRow(dashGeo, new MeshBasicMaterial({ color: PALETTE.offWhite }), DASH_SPACING, [0], 0.006));
+    const dashGeo = new PlaneGeometry(0.18, DASH_LENGTH).rotateX(-Math.PI / 2);
+    this.addRow(new ScrollingRow(dashGeo, new MeshBasicMaterial({ color: PALETTE.sand }), DASH_SPACING, [0], 0.006));
 
-    const postGeo = new BoxGeometry(0.16, 0.5, 0.16).translate(0, 0.25, 0);
-    this.addRow(new ScrollingRow(postGeo, lambert(PALETTE.gearGrey), POST_SPACING, [-LANE.railX, LANE.railX], 0));
+    const postGeo = new BoxGeometry(0.16, 0.5, 0.16).translate(0, 0.1, 0);
+    this.addRow(new ScrollingRow(postGeo, capMat, POST_SPACING, [-LANE.railX, LANE.railX], 0));
 
     const propX = LANE.railX + SHOULDER_WIDTH + 1.6;
     const treeGeo = new ConeGeometry(0.9, 2.2, 6).translate(0, 1.1, 0);
