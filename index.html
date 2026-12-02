@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#1f6f6b" />
+    <meta name="theme-color" content="#0b1a1c" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -16,7 +16,7 @@
     <title>高速打僵尸</title>
     <link rel="icon" type="image/png" href="/assets/ui/branding/icon_main.png" />
     <link rel="apple-touch-icon" href="/assets/ui/branding/icon_main.png" />
-    <link rel="preload" href="/assets/fonts/ZCOOLKuaiLe-Regular.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/assets/fonts/ZCOOLKuaiLe-Regular.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body data-screen="menu">
     <main id="app" class="app">
@@ -27,8 +27,23 @@
           <header class="menu__head">
             <h1 class="title" data-testid="title">高速打僵尸</h1>
             <p class="chip" data-testid="menu-level">第 1 关</p>
+            <p class="stars stars--menu" data-testid="menu-stars" aria-label="最佳星级"></p>
           </header>
           <footer class="menu__foot">
+            <div class="wallet" aria-label="资源">
+              <span class="wallet__item">
+                <img class="wallet__icon" src="/assets/ui/icons/icon_coin.png" alt="金币" />
+                <span data-testid="coins">0</span>
+              </span>
+              <span class="wallet__item">
+                <img class="wallet__icon" src="/assets/ui/icons/icon_part.png" alt="零件" />
+                <span data-testid="parts">0</span>
+              </span>
+            </div>
+            <button class="btn btn--upgrade btn--small btn--attack" type="button" data-testid="attack-btn">
+              <img class="btn__icon" src="/assets/ui/icons/icon_attack.png" alt="" />
+              <span data-testid="attack-label">攻击力</span>
+            </button>
             <button class="btn btn--primary btn--start" type="button" data-testid="start-btn">开始</button>
           </footer>
         </section>
@@ -45,8 +60,58 @@
               <span data-testid="squad-count">5</span>
             </span>
           </div>
+          <div class="hud__row">
+            <div class="progress" data-testid="progress" aria-label="关卡进度">
+              <div class="progress__fill" data-testid="progress-fill"></div>
+            </div>
+            <span class="weapon-chip" data-testid="weapon-name">手枪</span>
+          </div>
+          <div class="elite-bar" data-testid="elite-bar" hidden>
+            <span class="elite-bar__name" data-testid="elite-name">装甲巨尸</span>
+            <div class="elite-bar__track"><div class="elite-bar__fill" data-testid="elite-fill"></div></div>
+          </div>
           <p class="drag-hint" data-testid="drag-hint">按住屏幕左右拖动</p>
         </section>
+
+        <div class="squad-tag" data-testid="squad-tag" aria-hidden="true" hidden>5</div>
+        <div class="floaters" data-testid="floaters" aria-hidden="true"></div>
+        <div class="flash" data-testid="damage-flash" aria-hidden="true"></div>
+
+        <section class="modal" data-testid="upgrade-modal" aria-label="升级" role="dialog" hidden>
+          <div class="modal__panel">
+            <h2 class="modal__title">升级！选择一项</h2>
+            <div class="cards" data-testid="upgrade-cards">
+              <button class="card" type="button" data-testid="upgrade-card-0" data-no-drag></button>
+              <button class="card" type="button" data-testid="upgrade-card-1" data-no-drag></button>
+              <button class="card" type="button" data-testid="upgrade-card-2" data-no-drag></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="result" data-testid="result" aria-label="结算" hidden>
+          <div class="result__panel">
+            <h2 class="result__title" data-testid="result-title">胜利</h2>
+            <p class="stars stars--result" data-testid="result-stars"></p>
+            <dl class="result__stats">
+              <div><dt>推进距离</dt><dd data-testid="result-distance">0 米</dd></div>
+              <div><dt>击杀</dt><dd data-testid="result-kills">0</dd></div>
+              <div><dt>剩余人数</dt><dd data-testid="result-squad">0</dd></div>
+            </dl>
+            <ul class="result__rewards" data-testid="result-rewards"></ul>
+            <div class="result__buttons">
+              <button class="btn btn--primary btn--wide" type="button" data-testid="retry-btn">再来一次</button>
+              <button class="btn btn--secondary btn--wide" type="button" data-testid="menu-btn">返回菜单</button>
+            </div>
+          </div>
+        </section>
+
+        <button class="mute-btn" type="button" data-testid="mute-btn" aria-label="静音" aria-pressed="false">
+          <svg class="mute-btn__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" />
+            <path class="mute-btn__waves" d="M16 8.5c1.2 1 1.8 2.2 1.8 3.5s-.6 2.5-1.8 3.5M18.5 6c2 1.6 3 3.6 3 6s-1 4.4-3 6" />
+            <path class="mute-btn__cross" d="M16 9l5 6M21 9l-5 6" />
+          </svg>
+        </button>
 
         <div class="fallback" data-testid="webgl-fallback" role="alert" hidden>
           <p>当前设备无法启用 WebGL，画面无法显示。</p>
