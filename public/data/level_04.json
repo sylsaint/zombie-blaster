@@ -1,0 +1,89 @@
+{
+  "level_index": 4,
+  "chapter": 1,
+  "title": "夜间高速",
+  "duration": 120,
+  "hp_multiplier": 1.6,
+  "grunt_total": 300,
+  "elite_hp": 4200,
+  "base_coins": 280,
+  "first_clear_blueprints": 10,
+  "featured": "行走 + 快跑 + 变异飞尸（空中） + 自爆僵尸（高危）",
+  "recommend": "手动点杀自爆怪 + 温压/电磁对空",
+  "theme": {
+    "ground": "#3E4652",
+    "lane": "#4CC9F0",
+    "rail": "#1F4E8C",
+    "sky_top": "#141E30",
+    "sky_horizon": "#2B3F5C",
+    "sun": "#CFE8FF",
+    "sun_intensity": 1.65,
+    "hemi": "#4A6FA5",
+    "hemi_intensity": 1.25
+  },
+  "waves": [
+    { "at": 0, "groups": [{ "enemy": "walker", "count": 18, "delay": 0, "over": 2 }] },
+    {
+      "at": 12,
+      "groups": [
+        { "enemy": "walker", "count": 24, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 16, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 26,
+      "groups": [
+        { "enemy": "walker", "count": 20, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 14, "delay": 1, "over": 6 },
+        { "enemy": "flyer", "count": 8, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 40,
+      "groups": [
+        { "enemy": "walker", "count": 18, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 12, "delay": 1, "over": 6 },
+        { "enemy": "flyer", "count": 8, "delay": 2, "over": 6 },
+        { "enemy": "bomber", "count": 6, "delay": 3, "over": 5 },
+        { "enemy": "elite", "count": 1, "delay": 6, "over": 0 }
+      ]
+    },
+    {
+      "at": 54,
+      "groups": [
+        { "enemy": "walker", "count": 16, "delay": 0, "over": 7 },
+        { "enemy": "runner", "count": 12, "delay": 1, "over": 6 },
+        { "enemy": "flyer", "count": 10, "delay": 2, "over": 6 },
+        { "enemy": "bomber", "count": 8, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 68,
+      "groups": [
+        { "enemy": "walker", "count": 14, "delay": 0, "over": 7 },
+        { "enemy": "runner", "count": 10, "delay": 1, "over": 5 },
+        { "enemy": "flyer", "count": 12, "delay": 1, "over": 6 },
+        { "enemy": "bomber", "count": 8, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 82,
+      "groups": [
+        { "enemy": "walker", "count": 12, "delay": 0, "over": 6 },
+        { "enemy": "runner", "count": 10, "delay": 1, "over": 5 },
+        { "enemy": "flyer", "count": 10, "delay": 1, "over": 6 },
+        { "enemy": "bomber", "count": 8, "delay": 2, "over": 5 },
+        { "enemy": "elite", "count": 1, "delay": 5, "over": 0 }
+      ]
+    },
+    {
+      "at": 96,
+      "groups": [
+        { "enemy": "walker", "count": 8, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 6, "delay": 1, "over": 4 },
+        { "enemy": "flyer", "count": 8, "delay": 1, "over": 5 },
+        { "enemy": "bomber", "count": 4, "delay": 2, "over": 4 }
+      ]
+    }
+  ]
+}

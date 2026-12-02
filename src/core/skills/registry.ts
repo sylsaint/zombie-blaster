@@ -1,18 +1,24 @@
 import { ELEMENTS } from '../config';
 import { arr, asObject, DataParseError, num, numRecord, oneOf, param, str } from '../json';
+import { armoredCar } from './armored-car';
 import { dryIce } from './dry-ice';
 import { emp } from './emp';
+import { fuelBomb } from './fuel-bomb';
 import { thermobaric } from './thermobaric';
+import { tornado } from './tornado';
 import type { SkillImpl, SkillSpec } from './types';
 
 /**
- * Active skill behaviours by skills.json id. Adding a skill (装甲车, 燃油弹, 旋风加农 in PR2) is a
- * new module implementing `SkillImpl`, one line here and one entry in skills.json.
+ * Active skill behaviours by skills.json id. A new skill is a module implementing `SkillImpl`,
+ * one line here and one entry in skills.json.
  */
 export const SKILL_IMPLS: Readonly<Record<string, SkillImpl>> = {
   thermobaric,
   dry_ice: dryIce,
   emp,
+  armored_car: armoredCar,
+  fuel_bomb: fuelBomb,
+  tornado,
 };
 
 export function skillImpl(id: string): SkillImpl {

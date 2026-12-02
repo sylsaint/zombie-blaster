@@ -3,6 +3,7 @@ import type { Element } from '../core/config';
 import type { Chapter, GameData } from '../core/data';
 import type { Offer, RunResult, Screen } from '../core/game';
 import type { LevelData } from '../core/level';
+import { formatRewardLines } from '../core/rewards';
 import { activeStartCore, armoryCost, ARMORY_TRACKS, canBuyArmory, levelRecord, unlockedCores, type ArmoryTrackId, type SaveData } from '../core/save';
 
 export interface OverlayHandlers {
@@ -49,7 +50,7 @@ export type FloatKind = 'good' | 'bad' | 'info';
 
 const TRACK_NAMES: Record<ArmoryTrackId, string> = { gun: '枪械', wall: '城墙', crit: '暴击' };
 const ELEMENT_NAMES: Record<Element, string> = { physical: '物理', fire: '火', ice: '冰', electric: '电' };
-const SKILL_SHORT: Record<string, string> = { thermobaric: '温压', dry_ice: '干冰', emp: '电磁' };
+const SKILL_SHORT: Record<string, string> = { thermobaric: '温压', dry_ice: '干冰', emp: '电磁', armored_car: '装甲', fuel_bomb: '燃油', tornado: '旋风' };
 const MAX_FLOATERS = 8;
 
 function byTestId<T extends HTMLElement>(root: ParentNode, id: string): T {
@@ -418,13 +419,7 @@ export class Overlay {
     this.get('result-waves').textContent = `${summary.wavesReached}/${summary.waveCount}`;
     this.get('result-kills').textContent = String(summary.kills);
     this.get('result-wall').textContent = `${Math.round((summary.wallMax > 0 ? summary.wallHp / summary.wallMax : 0) * 100)}%`;
-    const rows: string[] = [`金币 +${reward.coins}`];
-    if (reward.firstClear) {
-      rows.push(`首通奖励：金币 +${reward.firstClearCoins}`);
-    }
-    if (reward.blueprints > 0) {
-      rows.push(`图纸 +${reward.blueprints}`);
-    }
+    const rows = formatRewardLines(reward);
     if (!win) {
       rows.push(`按进度结算 · 第 ${level.levelIndex} 关 ${level.title}`);
     }

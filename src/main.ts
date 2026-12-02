@@ -1,5 +1,5 @@
 import './style.css';
-import { AudioEngine, comboRate } from './audio/audio-engine';
+import { AudioEngine, BGM_RAGE_RATE, comboRate } from './audio/audio-engine';
 import type { GameData } from './core/data';
 import { Game, MAX_STEP } from './core/game';
 import type { RunEvent } from './core/sim';
@@ -11,6 +11,7 @@ import { createRenderer } from './render/renderer';
 import { SaveStore } from './storage/save-store';
 import { AimInput } from './ui/aim-input';
 import { Overlay, type FloatKind, type SkillSlot } from './ui/overlay';
+import type { SfxId } from './audio/sfx-manifest';
 
 function requireElement<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -31,6 +32,11 @@ const SPEED = (() => {
   const raw = Number(new URLSearchParams(window.location.search).get('speed'));
   return Number.isFinite(raw) && raw >= 1 ? Math.min(raw, 8) : 1;
 })();
+/** `?grant=armored_car,fuel_bomb` learns those skills at 0 s. Automation aid, same idea as `?speed`. */
+const GRANTS = (new URLSearchParams(window.location.search).get('grant') ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id.length > 0);
 
 const store = new SaveStore();
 const audio = new AudioEngine(BASE);
@@ -147,6 +153,21 @@ function measureXpTarget(): void {
   }
 }
 
+function skillCue(id: string): SfxId {
+  switch (id) {
+    case 'thermobaric':
+      return 'rocket';
+    case 'dry_ice':
+      return 'iceCrack';
+    case 'armored_car':
+      return 'bossSlam';
+    case 'fuel_bomb':
+      return 'explosionL';
+    default:
+      return 'warning';
+  }
+}
+
 function onRunEvent(e: RunEvent): void {
   switch (e.type) {
     case 'fire':
@@ -237,7 +258,40 @@ function onRunEvent(e: RunEvent): void {
       break;
     case 'skill':
       overlay.castSkill(e.id);
-      audio.play(e.id === 'thermobaric' ? 'rocket' : e.id === 'dry_ice' ? 'iceCrack' : 'warning', e.id === 'dry_ice' ? { rate: 1.2, exact: true } : {});
+      audio.play(skillCue(e.id), e.id === 'dry_ice' ? { rate: 1.2, exact: true } : {});
+      if (e.id === 'armored_car') {
+        view?.addTrauma(0.22);
+      }
+      break;
+    case 'bossSpawn':
+      audio.play('bossRoar');
+      banner(e.name, 'bad', 0.4);
+      break;
+    case 'bossPhase':
+      audio.setBgmRate(e.rage ? BGM_RAGE_RATE : 1);
+      if (e.rage) {
+        banner('狂暴！', 'bad', 0.36);
+        audio.play('bossWarning');
+      }
+      break;
+    case 'bossWindup':
+      audio.play(e.kind === 'charge' ? 'bossCharge' : 'bossWarning', { volume: 0.85 });
+      break;
+    case 'bossInterrupt':
+      audio.play('bossStun');
+      banner('冲锋打断！', 'good', 0.4);
+      break;
+    case 'bossStun':
+      audio.play('bossStun');
+      view?.addTrauma(0.28);
+      banner('眩晕破绽！', 'good', 0.4);
+      break;
+    case 'bossKill':
+      audio.setBgmRate(1);
+      audio.play('explosionL');
+      view?.addTrauma(0.45);
+      view?.burst('gold', 0, 2, -8, 18);
+      banner('Boss 击破！', 'good', 0.5);
       break;
     case 'repair':
       banner(`城墙 +${Math.round(e.amount)}`, 'good', 0.6);
@@ -277,6 +331,9 @@ function bindGame(g: Game): void {
           refreshMenu();
         } else if (event.to === 'result') {
           audio.stopBgm();
+          audio.setBgmRate(1);
+          fx.clear();
+          view?.clearTransient();
         }
         break;
       case 'run':
@@ -472,6 +529,16 @@ exposeDebug(() => {
     glbLoaded: view?.glbLoaded ?? false,
     wallGlbLoaded: view?.wallGlbLoaded ?? false,
     dataReady: game !== null,
+    bossPhase: run?.boss()?.bossPhase ?? 0,
+    bossWindup: run?.boss()?.windup ? Math.max(0, (run.boss()?.windup?.duration ?? 0) - (run.boss()?.windup?.t ?? 0)) : 0,
+    bossWindupKind: run?.boss()?.windup?.kind ?? '',
+    bossVulnerable: (run?.boss()?.vulnerableT ?? 0) > 0,
+    bossRage: (run?.boss()?.bossPhase ?? 0) >= 2,
+    airAlive: run?.enemies.filter((e) => e.state === 'alive' && e.spec.category === 'air').length ?? 0,
+    bombersAlive: run?.enemies.filter((e) => e.state === 'alive' && e.spec.role === 'bomber').length ?? 0,
+    rams: run?.projectiles.filter((p) => p.alive && p.kind === 'ram').length ?? 0,
+    bolts: run?.bolts.length ?? 0,
+    zones: run?.zones.length ?? 0,
   };
 });
 
@@ -483,7 +550,7 @@ async function boot(): Promise<void> {
     overlay.showWebGLFallback();
     return;
   }
-  const g = new Game(data, { save: initialSave, seed: Math.floor(Math.random() * 2 ** 31) });
+  const g = new Game(data, { save: initialSave, seed: Math.floor(Math.random() * 2 ** 31), grants: GRANTS });
   bindGame(g);
   overlay.buildLevels(data.chapter);
   game = g;

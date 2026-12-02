@@ -51,7 +51,9 @@ describe('Game state machine', () => {
     expect(unlocked.selectLevel(2)).toBe(true);
     expect(unlocked.level.title).toBe('废弃立交');
     expect(unlocked.save.selectedLevel).toBe(2);
-    expect(unlocked.selectLevel(3)).toBe(false);
+    expect(unlocked.selectLevel(3)).toBe(true);
+    expect(unlocked.level.title).toBe('断桥防线');
+    expect(unlocked.selectLevel(4)).toBe(false);
   });
 
   it('pause freezes the run; the hidden tab freezes everything', () => {

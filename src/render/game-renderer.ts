@@ -49,8 +49,11 @@ export interface CameraRig {
   hfov: number;
 }
 
-/** docs/art/web-defense-art-spec.md §2.1: fixed high-angle defense camera. */
-export const PLAY_RIG: CameraRig = { position: new Vector3(0, 15.8, 10.2), target: new Vector3(0, 0.3, -8.2), hfov: 36 };
+/**
+ * docs/art/web-defense-art-spec.md §2.1, with the look-at shifted 1.5 m along −Z so the wall
+ * sits nearer the bottom skill bar and more of the portrait frame shows the incoming horde.
+ */
+export const PLAY_RIG: CameraRig = { position: new Vector3(0, 15.8, 10.2), target: new Vector3(0, 0.3, -9.7), hfov: 36 };
 /** Menu showcase on the hero at the wall's gun platform. */
 export const MENU_RIG: CameraRig = { position: new Vector3(0, 5.4, 7.6), target: new Vector3(0, 0.9, -0.5), hfov: 32 };
 export const FOG_RANGE: readonly [number, number] = [38, 105];
@@ -133,8 +136,8 @@ export class GameRenderer {
       console.warn('[zombie-blaster] palette.png unavailable:', err);
     }
     const cache = new GeometryCache(baseUrl);
-    const results = await Promise.all([this.wall.load(cache, this.palette), this.hero.load(cache, this.palette), this.enemies.load(cache, this.palette)]);
-    return results.every(Boolean);
+    const results = await Promise.all([this.wall.load(cache, this.palette), this.hero.load(cache, this.palette), this.enemies.load(cache, this.palette), this.effects.loadCar(cache, this.palette)]);
+    return results.slice(0, 3).every(Boolean);
   }
 
   addTrauma(amount: number): void {
@@ -204,7 +207,7 @@ export class GameRenderer {
     this.wall.update(run ? run.wallRatio : 1, state.time, state.dt);
     this.hero.update(run ? run.aimAngle : 0, state.time, state.dt, !run);
     this.hero.muzzle(this.muzzle);
-    this.enemies.update(run ? run.enemies : [], run ? run.time : state.time);
+    this.enemies.update(run ? run.enemies : [], run ? run.time : state.time, state.screen !== 'result');
     this.effects.update(run, this.muzzle, state.time, state.simDt);
     this.particles.update(state.simDt > 0 || !run ? state.dt : 0);
     this.renderer.render(this.scene, this.camera);

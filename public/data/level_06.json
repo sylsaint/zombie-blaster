@@ -1,0 +1,120 @@
+{
+  "level_index": 6,
+  "chapter": 1,
+  "title": "末日收费站",
+  "duration": 150,
+  "hp_multiplier": 2.2,
+  "grunt_total": 360,
+  "elite_hp": 6800,
+  "base_coins": 500,
+  "first_clear_blueprints": 20,
+  "featured": "全兵种高压混编（含自爆、飞尸、重甲、元素怪）",
+  "recommend": "满配枪械爆炸 + 双元素清屏",
+  "theme": {
+    "ground": "#4A4346",
+    "lane": "#F2C14E",
+    "rail": "#7E1F23",
+    "sky_top": "#2B1420",
+    "sky_horizon": "#8F3438",
+    "sun": "#FFB085",
+    "sun_intensity": 2.0,
+    "hemi": "#9E5A5E",
+    "hemi_intensity": 1.3
+  },
+  "waves": [
+    {
+      "at": 0,
+      "groups": [
+        { "enemy": "walker", "count": 24, "delay": 0, "over": 3 },
+        { "enemy": "runner", "count": 18, "delay": 1, "over": 4 }
+      ]
+    },
+    {
+      "at": 13,
+      "groups": [
+        { "enemy": "walker", "count": 12, "delay": 0, "over": 6 },
+        { "enemy": "runner", "count": 12, "delay": 1, "over": 6 },
+        { "enemy": "spitter", "count": 6, "delay": 2, "over": 5 }
+      ]
+    },
+    {
+      "at": 27,
+      "groups": [
+        { "enemy": "walker", "count": 8, "delay": 0, "over": 6 },
+        { "enemy": "runner", "count": 10, "delay": 1, "over": 6 },
+        { "enemy": "spitter", "count": 6, "delay": 2, "over": 5 },
+        { "enemy": "armored", "count": 8, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 41,
+      "groups": [
+        { "enemy": "runner", "count": 8, "delay": 0, "over": 5 },
+        { "enemy": "spitter", "count": 6, "delay": 1, "over": 5 },
+        { "enemy": "armored", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "flyer", "count": 10, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 55,
+      "groups": [
+        { "enemy": "runner", "count": 8, "delay": 0, "over": 5 },
+        { "enemy": "armored", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "flyer", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "bomber", "count": 6, "delay": 2, "over": 5 },
+        { "enemy": "elite", "count": 1, "delay": 5, "over": 0 }
+      ]
+    },
+    {
+      "at": 70,
+      "groups": [
+        { "enemy": "armored", "count": 8, "delay": 0, "over": 6 },
+        { "enemy": "flyer", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "bomber", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "ice", "count": 8, "delay": 2, "over": 6 },
+        { "enemy": "flame", "count": 6, "delay": 2, "over": 5 }
+      ]
+    },
+    {
+      "at": 85,
+      "groups": [
+        { "enemy": "armored", "count": 8, "delay": 0, "over": 6 },
+        { "enemy": "flyer", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "bomber", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "ice", "count": 10, "delay": 2, "over": 6 },
+        { "enemy": "flame", "count": 8, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 100,
+      "groups": [
+        { "enemy": "flyer", "count": 8, "delay": 0, "over": 6 },
+        { "enemy": "bomber", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "ice", "count": 10, "delay": 1, "over": 6 },
+        { "enemy": "flame", "count": 10, "delay": 2, "over": 6 },
+        { "enemy": "elite", "count": 1, "delay": 5, "over": 0 }
+      ]
+    },
+    {
+      "at": 116,
+      "groups": [
+        { "enemy": "armored", "count": 8, "delay": 0, "over": 6 },
+        { "enemy": "flyer", "count": 8, "delay": 1, "over": 6 },
+        { "enemy": "bomber", "count": 6, "delay": 1, "over": 5 },
+        { "enemy": "ice", "count": 10, "delay": 2, "over": 6 },
+        { "enemy": "flame", "count": 12, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 132,
+      "groups": [
+        { "enemy": "armored", "count": 6, "delay": 0, "over": 5 },
+        { "enemy": "flyer", "count": 8, "delay": 1, "over": 5 },
+        { "enemy": "bomber", "count": 4, "delay": 1, "over": 4 },
+        { "enemy": "ice", "count": 7, "delay": 1, "over": 5 },
+        { "enemy": "flame", "count": 9, "delay": 2, "over": 5 },
+        { "enemy": "mutant_boss", "count": 1, "delay": 4, "over": 0 }
+      ]
+    }
+  ]
+}

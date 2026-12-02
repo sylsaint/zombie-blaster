@@ -11,15 +11,18 @@ import {
   Line,
   LineDashedMaterial,
   Mesh,
+  MeshLambertMaterial,
   MeshBasicMaterial,
   PlaneGeometry,
   RingGeometry,
   Vector3,
   type Object3D,
+  type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Run } from '../core/sim';
 import type { Projectile } from '../core/entities';
+import { paletteMaterial } from './assets';
 import { Batch, glowMaterial } from './batch';
 import { BULLET_COLORS, PALETTE } from './palette';
 import type { ParticlePool } from './particles';
@@ -82,6 +85,11 @@ export class EffectsView {
   private readonly bolts: Batch;
   private readonly arcs: Batch;
   private readonly acid: Batch;
+  private readonly cars: Batch;
+  private readonly molotovs: Batch;
+  private readonly flames: Batch;
+  private readonly tornados: Batch;
+  private readonly lanes: Batch;
   private readonly shockwave: Mesh;
   private readonly shockwaveMat: MeshBasicMaterial;
   private readonly reticleRing: Mesh;
@@ -107,6 +115,11 @@ export class EffectsView {
     this.bolts = new Batch(new CylinderGeometry(0.18, 0.35, 14, 6).translate(0, 7, 0), glowMaterial(1), 16);
     this.arcs = new Batch(new BoxGeometry(1, 1, 1), glowMaterial(1), 240);
     this.acid = new Batch(new IcosahedronGeometry(0.24, 0), new MeshBasicMaterial({ color: 0xffffff }), 40);
+    this.cars = new Batch(new BoxGeometry(2.16, 1.05, 3.38), new MeshLambertMaterial({ color: 0x2f6fd0, flatShading: true }), 4);
+    this.molotovs = new Batch(new CylinderGeometry(0.12, 0.14, 0.42, 6), glowMaterial(0.9), 8);
+    this.flames = new Batch(new ConeGeometry(0.28, 0.9, 5).translate(0, 0.45, 0), glowMaterial(0.85), 160);
+    this.tornados = new Batch(new ConeGeometry(1, 1.6, 7).translate(0, 0.8, 0), glowMaterial(0.55), 12);
+    this.lanes = new Batch(new BoxGeometry(0.45, 0.05, 1), glowMaterial(0.8), 4);
 
     this.shockwaveMat = glowMaterial(0.85);
     this.shockwaveMat.color.setHex(PALETTE.cyan);
@@ -142,6 +155,11 @@ export class EffectsView {
       this.fireCores.mesh,
       this.icicles.mesh,
       this.acid.mesh,
+      this.molotovs.mesh,
+      this.flames.mesh,
+      this.tornados.mesh,
+      this.lanes.mesh,
+      this.cars.mesh,
       this.flashes.mesh,
       this.bolts.mesh,
       this.arcs.mesh,
@@ -155,7 +173,8 @@ export class EffectsView {
 
   /** `run` null hides everything (menu). `muzzle` is the hero's rifle tip in world space. */
   update(run: Run | null, muzzle: Vector3, time: number, dt: number): void {
-    for (const b of [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.arcs, this.acid]) {
+    const batches = [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.arcs, this.acid, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
+    for (const b of batches) {
       b.begin();
     }
     if (run) {
@@ -163,6 +182,7 @@ export class EffectsView {
       this.blasts(run, time);
       this.lightning(run);
       this.acidBalls(run);
+      this.telegraphs(run, time);
       for (const m of run.muzzles) {
         const fade = 1 - m.t / 0.045;
         this.c.setHex(PALETTE.muzzle).multiplyScalar(Math.max(0.3, fade));
@@ -170,7 +190,7 @@ export class EffectsView {
         this.muzzles.push(muzzle.x, muzzle.y, muzzle.z, -run.aimAngle, 0, (m.angle * 977) % Math.PI, s, s, s, this.c);
       }
     }
-    for (const b of [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.arcs, this.acid]) {
+    for (const b of batches) {
       b.end();
     }
     this.updateShockwave(run);
@@ -217,7 +237,44 @@ export class EffectsView {
           this.icicles.push(p.x, BULLET_Y, p.z, yaw, 0, p.traveled * 2, s, s, s, this.c);
           break;
         }
+        case 'ram': {
+          if (p.delay > 0) {
+            break;
+          }
+          this.c.setHex(0xffffff);
+          this.cars.push(p.x, 0.55, p.z, yaw, 0, 0, 1, 1, 1, this.c);
+          if (emit) {
+            this.particles.burst('crit', p.x, 0.7, p.z + 1.2, 2);
+          }
+          break;
+        }
+        case 'molotov': {
+          const k = Math.min(1, p.traveled / Math.max(0.4, p.range));
+          const y = 0.5 + Math.sin(k * Math.PI) * 2.6;
+          this.c.setHex(PALETTE.fireShell);
+          this.molotovs.push(p.x, y, p.z, p.traveled * 6, p.traveled * 4, 0, 1, 1, 1, this.c);
+          if (emit) {
+            this.particles.burst('ember', p.x, y, p.z);
+          }
+          break;
+        }
       }
+    }
+  }
+
+  /** Swaps the box placeholder for prop_armored_car.glb. A missing file keeps the box and warns once. */
+  async loadCar(cache: { get(path: string): Promise<BufferGeometry> }, palette: Texture | null): Promise<boolean> {
+    try {
+      const geo = await cache.get('assets/models/prop_armored_car.glb');
+      const mesh = this.cars.mesh;
+      mesh.geometry.dispose();
+      (mesh.material as MeshLambertMaterial).dispose();
+      mesh.geometry = geo;
+      mesh.material = paletteMaterial(palette, 0x2f6fd0);
+      return true;
+    } catch (err) {
+      console.warn('[zombie-blaster] armored car GLB unavailable, using fallback geometry:', err);
+      return false;
     }
   }
 
@@ -241,12 +298,28 @@ export class EffectsView {
     }
     for (const z of run.zones) {
       const fade = Math.min(1, (z.duration - z.t) / 0.3, z.t / 0.15);
-      if (z.kind === 'fire') {
+      if (z.kind === 'tornado') {
+        const spin = z.flaming ? PALETTE.fireShell : 0x5cc6c0;
+        this.c.setHex(spin).multiplyScalar(fade);
+        this.rings.push(z.x, 0.06, z.z, time * 3, 0, 0, z.radius, 1, z.radius, this.c);
+        for (let layer = 0; layer < 3; layer++) {
+          const s = z.radius * (0.42 + layer * 0.16);
+          this.c.setHex(spin).multiplyScalar(0.55 + layer * 0.15);
+          this.tornados.push(z.x, 0.15 + layer * 1.05, z.z, time * (3.2 + layer) * (layer % 2 ? -1 : 1), 0, 0, s, 1.15 - layer * 0.12, s, this.c);
+        }
+      } else if (z.kind === 'fire') {
         const pulse = 0.75 + 0.25 * Math.sin(time * 9 + z.id);
         this.c.setHex(PALETTE.fireShell).multiplyScalar(fade * pulse);
         this.rings.push(z.x, 0.07, z.z, 0, 0, 0, z.radius, 1, z.radius, this.c);
         this.c2.setHex(PALETTE.fireGold).multiplyScalar(0.35 * fade * pulse);
         this.discs.push(z.x, 0.05, z.z, 0, 0, 0, z.radius, 1, z.radius, this.c2);
+        const cones = Math.min(12, Math.max(6, Math.round(z.radius * 2)));
+        for (let i = 0; i < cones; i++) {
+          const a = time * 1.4 + (i / cones) * Math.PI * 2;
+          const bob = 0.45 + Math.abs(Math.sin(time * 7 + i)) * 0.9;
+          this.c.setHex(i % 2 ? PALETTE.fireGold : PALETTE.fireShell).multiplyScalar(fade);
+          this.flames.push(z.x + Math.cos(a) * z.radius * 0.62, 0, z.z + Math.sin(a) * z.radius * 0.62, 0, a, 0, 0.7, bob, 0.7, this.c);
+        }
       } else {
         const flicker = Math.sin(time * 37 + z.id) > -0.3 ? 1 : 0.35;
         this.c.setHex(PALETTE.arcCore).multiplyScalar(fade * flicker);
@@ -319,6 +392,23 @@ export class EffectsView {
       }
       const prog = Math.min(Math.max((a.z - SPITTER_STOP_Z) / (-0.6 - SPITTER_STOP_Z), 0), 1);
       this.acid.push(a.x, 1.0 + Math.sin(prog * Math.PI) * 1.6, a.z, prog * 8, prog * 5, 0, 1, 1, 1, this.c);
+    }
+  }
+
+  private telegraphs(run: Run, time: number): void {
+    this.c.setHex(0xff3b30);
+    for (const tel of run.telegraphs) {
+      const k = 0.55 + 0.45 * Math.sin(time * 10);
+      this.c.setHex(0xff3b30).multiplyScalar(k);
+      if (tel.kind === 'lane') {
+        const len = Math.max(1, Math.abs(tel.z - run.combat.wall.meleeStopZ) + Math.abs((run.boss()?.z ?? tel.z) - run.combat.wall.meleeStopZ));
+        const mid = ((run.boss()?.z ?? -7) + run.combat.wall.meleeStopZ) / 2;
+        this.lanes.push(tel.x, 0.07, mid, 0, 0, 0, 1, 1, len, this.c);
+      } else {
+        const r = 1.15 + 0.15 * Math.sin(time * 8);
+        this.rings.push(tel.x, 0.07, tel.z, time * 2, 0, 0, r, 1, r, this.c);
+        this.discs.push(tel.x, 0.05, tel.z, 0, 0, 0, r * 0.85, 1, r * 0.85, this.c2.setHex(0xff6b6b).multiplyScalar(0.35 * k));
+      }
     }
   }
 

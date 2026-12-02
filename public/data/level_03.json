@@ -1,0 +1,86 @@
+{
+  "level_index": 3,
+  "chapter": 1,
+  "title": "断桥防线",
+  "duration": 120,
+  "hp_multiplier": 1.38,
+  "grunt_total": 280,
+  "elite_hp": 3600,
+  "base_coins": 220,
+  "first_clear_blueprints": 8,
+  "featured": "行走 + 快跑 + 吐酸 + 重甲胖子（物理抗 30%，弱火/电）",
+  "recommend": "火/电破甲 + 冰冻打断冲锋",
+  "theme": {
+    "ground": "#B9B2A6",
+    "lane": "#E76F51",
+    "rail": "#1F6F6B",
+    "sky_top": "#E07A5F",
+    "sky_horizon": "#F4C095",
+    "sun": "#FFD29D",
+    "sun_intensity": 2.1,
+    "hemi": "#E8B49A",
+    "hemi_intensity": 1.35
+  },
+  "waves": [
+    { "at": 0, "groups": [{ "enemy": "walker", "count": 16, "delay": 0, "over": 2 }] },
+    {
+      "at": 14,
+      "groups": [
+        { "enemy": "walker", "count": 28, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 12, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 28,
+      "groups": [
+        { "enemy": "walker", "count": 24, "delay": 0, "over": 9 },
+        { "enemy": "runner", "count": 16, "delay": 2, "over": 7 },
+        { "enemy": "spitter", "count": 4, "delay": 4, "over": 5 }
+      ]
+    },
+    {
+      "at": 42,
+      "groups": [
+        { "enemy": "walker", "count": 20, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 14, "delay": 1, "over": 6 },
+        { "enemy": "spitter", "count": 6, "delay": 3, "over": 5 },
+        { "enemy": "armored", "count": 6, "delay": 4, "over": 6 }
+      ]
+    },
+    {
+      "at": 56,
+      "groups": [
+        { "enemy": "walker", "count": 22, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 12, "delay": 2, "over": 6 },
+        { "enemy": "armored", "count": 8, "delay": 3, "over": 7 },
+        { "enemy": "elite", "count": 1, "delay": 5, "over": 0 }
+      ]
+    },
+    {
+      "at": 70,
+      "groups": [
+        { "enemy": "walker", "count": 18, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 10, "delay": 1, "over": 6 },
+        { "enemy": "spitter", "count": 6, "delay": 2, "over": 5 },
+        { "enemy": "armored", "count": 8, "delay": 3, "over": 6 }
+      ]
+    },
+    {
+      "at": 84,
+      "groups": [
+        { "enemy": "walker", "count": 16, "delay": 0, "over": 7 },
+        { "enemy": "runner", "count": 8, "delay": 1, "over": 5 },
+        { "enemy": "spitter", "count": 4, "delay": 2, "over": 4 },
+        { "enemy": "armored", "count": 8, "delay": 2, "over": 6 }
+      ]
+    },
+    {
+      "at": 98,
+      "groups": [
+        { "enemy": "walker", "count": 8, "delay": 0, "over": 4 },
+        { "enemy": "runner", "count": 6, "delay": 1, "over": 4 },
+        { "enemy": "iron_boss", "count": 1, "delay": 3, "over": 0 }
+      ]
+    }
+  ]
+}

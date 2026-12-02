@@ -228,7 +228,7 @@ describe('AC-FX-04 · wall states and shockwave (art spec §3)', () => {
 describe('camera (art spec §1)', () => {
   it('play and menu rigs match the spec', () => {
     expect(PLAY_RIG.position.toArray()).toEqual([0, 15.8, 10.2]);
-    expect(PLAY_RIG.target.toArray()).toEqual([0, 0.3, -8.2]);
+    expect(PLAY_RIG.target.toArray()).toEqual([0, 0.3, -9.7]);
     expect(PLAY_RIG.hfov).toBe(36);
     expect(MENU_RIG.position.toArray()).toEqual([0, 5.4, 7.6]);
     expect(MENU_RIG.target.toArray()).toEqual([0, 0.9, -0.5]);

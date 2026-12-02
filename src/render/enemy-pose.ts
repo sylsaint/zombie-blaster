@@ -38,6 +38,10 @@ export function enemyPose(e: Enemy, time: number): EnemyPose {
     pose.sy = shrink;
     return pose;
   }
+  if (e.spec.category === 'air') {
+    pose.dy += 1.6;
+    pose.roll += Math.sin(time * 8 + e.phase) * 0.18;
+  }
   pose.flash = Math.min(1, e.flashT / HIT_FLASH_TIME);
   const squash = Math.min(1, e.squashT / SQUASH_TIME);
   pose.sx = 1 + SQUASH * squash;
@@ -54,8 +58,8 @@ export function enemyPose(e: Enemy, time: number): EnemyPose {
   if (e.attacking) {
     pose.pitch = -0.2 - Math.max(0, Math.sin(phase)) * 0.35;
   } else {
-    pose.dy = Math.abs(Math.sin(phase)) * (e.spec.elite ? 0.06 : 0.05);
-    pose.roll = Math.sin(phase) * (e.spec.elite ? 0.06 : 0.1);
+    pose.dy += Math.abs(Math.sin(phase)) * (e.spec.elite ? 0.06 : 0.05);
+    pose.roll += Math.sin(phase) * (e.spec.elite ? 0.06 : 0.1);
     pose.pitch = e.spec.speed > 3 ? -0.22 : -0.05;
   }
   return pose;

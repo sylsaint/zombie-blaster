@@ -289,7 +289,7 @@ describe('AC-SK-04 · skill cap and the registry', () => {
     const data = gameData();
     expect(data.combat.maxActiveSkills).toBe(4);
     const ids = (skills: string[]) => eligibleCards(data, build({ skills })).map((w) => w.card.id);
-    expect(ids([]).filter((c) => c.startsWith('skill:'))).toHaveLength(3);
+    expect(ids([]).filter((c) => c.startsWith('skill:'))).toHaveLength(6);
     const capped = eligibleCards(withCombat({ maxActiveSkills: 2 }), build({ skills: ['thermobaric', 'emp'] })).map((w) => w.card.id);
     expect(capped.filter((c) => c.startsWith('skill:'))).toEqual([]);
     expect(capped.some((c) => c.startsWith('upgrade:'))).toBe(true);
@@ -308,10 +308,10 @@ describe('AC-SK-04 · skill cap and the registry', () => {
 
   it('every skill in skills.json has an implementation and vice versa', () => {
     expect(Object.keys(SKILL_IMPLS).sort()).toEqual([...gameData().skills.keys()].sort());
-    expect(() => skillImpl('armored_car')).toThrow();
+    expect(() => skillImpl('not_a_skill')).toThrow();
   });
 
-  it('a new skill is one registry entry plus one JSON row (PR2 drop-in)', () => {
+  it('a new skill is one registry entry plus one JSON row', () => {
     const fake: SkillImpl = {
       params: ['damage_multiplier'],
       upgrades: { nitro: ['speed_bonus'] },
@@ -321,8 +321,8 @@ describe('AC-SK-04 · skill cap and the registry', () => {
     const rows = [
       ...(rawData().skills as unknown[]),
       {
-        id: 'armored_car',
-        name: '装甲车',
+        id: 'rail_gun',
+        name: '试验炮',
         element: 'physical',
         cooldown: 8,
         blurb: '',
@@ -330,9 +330,9 @@ describe('AC-SK-04 · skill cap and the registry', () => {
         upgrades: [{ id: 'nitro', name: '', blurb: '', params: { speed_bonus: 0.3 } }],
       },
     ];
-    const table = parseSkills(rows, 'skills.json', { ...SKILL_IMPLS, armored_car: fake });
-    expect(table.get('armored_car')?.upgrades.map((u) => u.id)).toEqual(['nitro']);
-    expect(() => parseSkills(rows, 'skills.json', SKILL_IMPLS)).toThrow(/armored_car/);
+    const table = parseSkills(rows, 'skills.json', { ...SKILL_IMPLS, rail_gun: fake });
+    expect(table.get('rail_gun')?.upgrades.map((u) => u.id)).toEqual(['nitro']);
+    expect(() => parseSkills(rows, 'skills.json', SKILL_IMPLS)).toThrow(/rail_gun/);
   });
 
   it('a skill row missing a parameter its implementation needs is rejected', () => {

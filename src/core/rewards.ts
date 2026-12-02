@@ -30,6 +30,16 @@ export interface LevelRecord {
   bestStars: number;
 }
 
+/** Settlement lines. First-clear coins are called out inside the total so they are not read as a second payout. */
+export function formatRewardLines(reward: Reward): string[] {
+  const coins = reward.firstClear && reward.firstClearCoins > 0 ? `金币 +${reward.coins}（含首通 +${reward.firstClearCoins}）` : `金币 +${reward.coins}`;
+  const rows = [coins];
+  if (reward.blueprints > 0) {
+    rows.push(`图纸 +${reward.blueprints}`);
+  }
+  return rows;
+}
+
 export function wallRatio(run: Pick<RunSummary, 'wallHp' | 'wallMax'>): number {
   return run.wallMax > 0 ? Math.min(Math.max(run.wallHp / run.wallMax, 0), 1) : 0;
 }

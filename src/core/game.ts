@@ -57,6 +57,8 @@ export interface GameOptions {
   save?: SaveData;
   /** Seed for the first run; each later run derives a fresh seed from it. */
   seed?: number;
+  /** Skills learned at 0 s on every run (`?grant=`). */
+  grants?: readonly string[];
 }
 
 /**
@@ -80,6 +82,7 @@ export class Game {
   private rouletteTotal = 0;
   private readonly seeds: Rng;
   private readonly offerRng: Rng;
+  private readonly grants: readonly string[];
   private readonly listeners = new Set<GameListener>();
 
   constructor(
@@ -89,6 +92,7 @@ export class Game {
     this._save = opts.save ?? defaultSave();
     this.seeds = new Rng(opts.seed ?? 0x5eed);
     this.offerRng = new Rng((opts.seed ?? 0x5eed) ^ 0x9e3779b9);
+    this.grants = opts.grants ?? [];
     const selected = this._save.selectedLevel;
     this._level = getLevel(data, isPlayable(data, selected) && selected <= this._save.unlocked ? selected : 1);
     this._run = this.newRun();
@@ -406,6 +410,7 @@ export class Game {
     this._result = { summary, reward, nextLevel };
     this._offer = null;
     this.slowdown = -1;
+    this._run.clearTransient();
     this.setScreen('result');
     this.emit({ type: 'result', result: this._result });
   }
@@ -426,6 +431,7 @@ export class Game {
       seed: Math.floor(this.seeds.next() * 2 ** 31),
       meta: metaBonus(combat, this._save),
       startSkill: activeStartCore(combat, this._save),
+      grants: this.grants,
     });
   }
 
