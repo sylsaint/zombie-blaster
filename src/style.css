@@ -1,0 +1,355 @@
+@font-face {
+  font-family: 'ZB Display';
+  src: url('/assets/fonts/ZCOOLKuaiLe-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ZB Body';
+  src: url('/assets/fonts/NotoSansSC-Medium.otf') format('opentype');
+  font-display: swap;
+}
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --ink: #3a2410;
+  --outline: #1a1a1f;
+  --cream: #f7f4ec;
+  --teal-deep: #1f6f6b;
+  --gold: #f2c14e;
+  --buff: #4cc9f0;
+  --font-display: 'ZB Display', 'ZB Body', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  background: #0f2b2a;
+  font-family: var(--font-display);
+  color: var(--cream);
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+}
+
+/* Portrait column. Phones fill the screen; tablets and desktops get a centred 3:5 column. */
+.app {
+  position: relative;
+  width: min(100vw, calc(100dvh * 0.6));
+  height: 100dvh;
+  overflow: hidden;
+  touch-action: none;
+  background: #bfe3e0;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+
+.ui {
+  position: absolute;
+  inset: 0;
+  padding: calc(var(--safe-top) + 12px) calc(var(--safe-right) + 14px) calc(var(--safe-bottom) + 16px)
+    calc(var(--safe-left) + 14px);
+  pointer-events: none;
+}
+
+.ui button {
+  pointer-events: auto;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---- Main menu ---- */
+
+.menu {
+  position: absolute;
+  inset: inherit;
+  padding: inherit;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.menu__head {
+  margin-top: 7dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  animation: drop-in 520ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: normal;
+  font-size: clamp(44px, 14vw, 72px);
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+  -webkit-text-stroke: 3px var(--outline);
+  paint-order: stroke fill;
+  text-shadow:
+    0 5px 0 var(--outline),
+    0 10px 18px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.chip {
+  margin: 0;
+  padding: 6px 18px 8px;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  color: var(--cream);
+  border-style: solid;
+  border-width: 10px;
+  border-image: url('/assets/ui/nine-patch/panel_dark.png') 24 fill / 10px stretch;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.menu__foot {
+  width: 100%;
+  margin-bottom: 6dvh;
+  display: flex;
+  justify-content: center;
+  animation: rise-in 520ms 120ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+/* ---- Buttons (Kenney UI Pack nine-patch, recoloured) ---- */
+
+.btn {
+  appearance: none;
+  margin: 0;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  background: none;
+  border-style: solid;
+  border-width: 10px 12px 14px;
+  border-image-slice: 20 24 28 fill;
+  border-image-width: 10px 12px 14px;
+  border-image-repeat: stretch;
+  transition: transform 80ms ease-out;
+}
+
+.btn:focus {
+  outline: none;
+}
+
+.btn:focus-visible {
+  filter: drop-shadow(0 0 0 #fff) drop-shadow(0 0 4px var(--buff));
+}
+
+.btn:active {
+  transform: translateY(2px);
+  border-image-slice: 28 24 20 fill;
+}
+
+.btn--primary {
+  border-image-source: url('/assets/ui/nine-patch/btn_primary_normal.png');
+  color: var(--ink);
+}
+
+.btn--primary:hover {
+  border-image-source: url('/assets/ui/nine-patch/btn_primary_hover.png');
+}
+
+.btn--primary:active {
+  border-image-source: url('/assets/ui/nine-patch/btn_primary_pressed.png');
+}
+
+.btn--secondary {
+  border-image-source: url('/assets/ui/nine-patch/btn_secondary_normal.png');
+  color: #fff;
+  text-shadow:
+    0 2px 0 #14504c,
+    0 0 3px #14504c;
+}
+
+.btn--secondary:hover {
+  border-image-source: url('/assets/ui/nine-patch/btn_secondary_hover.png');
+}
+
+.btn--secondary:active {
+  border-image-source: url('/assets/ui/nine-patch/btn_secondary_pressed.png');
+}
+
+.btn--start {
+  min-width: min(64vw, 280px);
+  padding: 4px 32px 6px;
+  font-size: clamp(30px, 9vw, 40px);
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  animation: pulse 1.6s 700ms ease-in-out infinite;
+}
+
+.btn--small {
+  padding: 0 12px 2px;
+  font-size: 18px;
+  min-height: 44px;
+  letter-spacing: 0.1em;
+}
+
+/* ---- HUD ---- */
+
+.hud {
+  position: absolute;
+  inset: inherit;
+  padding: inherit;
+}
+
+.hud__bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud__bar > :first-child {
+  justify-self: start;
+}
+
+.hud__bar > :last-child {
+  justify-self: end;
+}
+
+.chip--hud {
+  font-size: 18px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 64px;
+  justify-content: center;
+  padding: 2px 14px 4px;
+  font-size: 22px;
+  color: #fff;
+  border-style: solid;
+  border-width: 10px;
+  border-image: url('/assets/ui/nine-patch/panel_dark.png') 24 fill / 10px stretch;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+.badge__icon {
+  width: 18px;
+  height: 18px;
+  fill: var(--buff);
+}
+
+.drag-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 10dvh);
+  margin: 0;
+  transform: translateX(-50%);
+  padding: 6px 16px 8px;
+  font-size: 18px;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(26, 26, 31, 0.45);
+  border-radius: 999px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+  animation: nudge 1.4s ease-in-out infinite;
+  transition: opacity 400ms ease-out;
+}
+
+.drag-hint.is-done {
+  opacity: 0;
+}
+
+/* ---- WebGL fallback ---- */
+
+.fallback {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 40%;
+  padding: 16px 18px;
+  font-family: 'ZB Body', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+  color: #fff;
+  border-style: solid;
+  border-width: 12px;
+  border-image: url('/assets/ui/nine-patch/panel_dark.png') 24 fill / 12px stretch;
+}
+
+.fallback p {
+  margin: 0.2em 0;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.92);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* Glow only: the button's box never moves, so taps land and automation sees a stable target. */
+@keyframes pulse {
+  50% {
+    filter: brightness(1.12) drop-shadow(0 0 10px rgba(255, 209, 102, 0.85));
+  }
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    transform: translateX(calc(-50% - 10px));
+  }
+  50% {
+    transform: translateX(calc(-50% + 10px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

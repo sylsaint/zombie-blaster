@@ -1,5 +1,5 @@
 """Verify exported glbs without Blender: triangle count, bounds (glTF Y-up), facing, UV->swatch centres,
-materials/samplers. Usage: python3 tools/art/verify_glb.py assets/models/*.glb
+materials/samplers. Usage: python3 tools/art/verify_glb.py public/assets/models/*.glb
 
 v0.4 checks (exit code 1 on any FAIL): triangle budget per asset, exactly one material "mat_palette", UVs on
 swatch centres, NO vertex colour attribute (COLOR_n: the engine writes its smoothed outline normals into vertex
@@ -46,7 +46,7 @@ def acc(js, binc, i):
 
 BUDGET = {"chr_soldier_": 450, "wpn_": 120, "enm_walker_lod1": 200, "enm_runner_lod1": 200, "enm_walker": 450,
           "enm_runner": 450, "enm_elite_brute": 1500, "boss_": 5000}
-# assets/textures/palette.png is 256x256, 32px cells.
+# public/assets/textures/palette.png is 256x256, 32px cells.
 PALETTE_COLS, PALETTE_ROWS = 8, 8
 REACH = {"enm_walker": 0.6, "enm_runner": 0.6, "enm_elite_brute": 0.9}
 

@@ -1,0 +1,9 @@
+{
+  "title": "穿透",
+  "blurb": "子弹多穿透敌人",
+  "max_level": 3,
+  "magnitude": 1.0,
+  "core": true,
+  "spread_degrees": 0.0,
+  "effect": "pierce"
+}

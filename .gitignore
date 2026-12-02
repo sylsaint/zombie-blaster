@@ -1,46 +1,23 @@
-# Godot 4+ generated cache. Export credentials (keystore passwords,
-# script encryption keys) live in .godot/export_credentials.cfg.
-.godot/
-.nomedia
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
 
-# Legacy Godot 3 import folder
-.import/
+# Test output (Playwright screenshots land in test-results/screenshots/)
+test-results/
+playwright-report/
+blob-report/
+coverage/
 
-# Local export overrides. export_presets.cfg is tracked on purpose:
-# it has the Android preset and must not contain secrets. Passwords
-# belong in .godot/export_credentials.cfg or GODOT_ANDROID_KEYSTORE_* env vars.
-export.cfg
-export_credentials.cfg
-*.tmp
+# Env files
+.env
+.env.*
+!.env.example
 
-# Imported translations (generated from CSV)
-*.translation
-
-# Mono / C# (not used; ignored so a local .NET editor cannot leak build output)
-.mono/
-data_*/
-mono_crash.*.json
-~*.dll
-
-# Android Gradle build tree (created if "Use Gradle Build" is turned on)
-/android/
-
-# Signing material. Never commit these.
-*.keystore
-*.jks
-*.idsig
-*.p12
-*.mobileprovision
-
-# Export artifacts. .gdignore stays so Godot does not import or pack this tree.
-/build/*
-!/build/.gdignore
-/builds/
-*.apk
-*.aab
-*.ipa
-*.xcarchive
-*.pck
+# Logs
+npm-debug.log*
+*.log
 
 # OS / editor junk
 .DS_Store
@@ -49,3 +26,5 @@ Thumbs.db
 *~
 *.swp
 .idea/
+.vscode/*
+!.vscode/extensions.json

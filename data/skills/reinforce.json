@@ -1,0 +1,9 @@
+{
+  "title": "紧急增援",
+  "blurb": "立刻 +5 人",
+  "max_level": -1,
+  "magnitude": 5.0,
+  "core": false,
+  "spread_degrees": 0.0,
+  "effect": "reinforce"
+}

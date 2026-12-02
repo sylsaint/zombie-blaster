@@ -1,0 +1,287 @@
+{
+  "level_index": 3,
+  "chapter": 1,
+  "title": "第 3 关",
+  "hp_multiplier": 1.28,
+  "grunt_total": 580,
+  "gate_group_count": 6,
+  "advance_elite_count": 1,
+  "elite_hp": 6700.0,
+  "finale": "mini_boss",
+  "finale_elite_count": 0,
+  "boss_hp": 27000.0,
+  "boss_summon": false,
+  "expected_dps": 1114.0,
+  "star2_headcount": 32,
+  "base_clear_coins": 140,
+  "star_coin_multipliers": [
+    1.0,
+    1.2,
+    1.5
+  ],
+  "first_clear_parts": 15,
+  "three_star_chest_coin_multiplier": 2.0,
+  "three_star_chest_parts": 5,
+  "three_star_chest_paid_separately": true,
+  "fail_coin_ratio": 0.3,
+  "events": [
+    {
+      "distance": 8.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 36,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 20.0,
+      "kind": "wave",
+      "enemy_id": "enm_runner_a",
+      "count": 16,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 40.0,
+      "kind": "gate_group",
+      "enemy_id": "",
+      "count": 0,
+      "formation": "line",
+      "gates": [
+        {
+          "kind": "add",
+          "amount": 9.0,
+          "side": "left"
+        },
+        {
+          "kind": "weapon",
+          "amount": 1.0,
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "distance": 56.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 40,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 72.0,
+      "kind": "wave",
+      "enemy_id": "enm_runner_a",
+      "count": 24,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 104.0,
+      "kind": "gate_group",
+      "enemy_id": "",
+      "count": 0,
+      "formation": "line",
+      "gates": [
+        {
+          "kind": "subtract",
+          "amount": 9.0,
+          "side": "left"
+        },
+        {
+          "kind": "add",
+          "amount": 9.0,
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "distance": 120.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 60,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 132.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 40,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 144.0,
+      "kind": "wave",
+      "enemy_id": "enm_runner_a",
+      "count": 24,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 148.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 24,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 168.0,
+      "kind": "gate_group",
+      "enemy_id": "",
+      "count": 0,
+      "formation": "line",
+      "gates": [
+        {
+          "kind": "fire_rate",
+          "amount": 0.15,
+          "side": "left"
+        },
+        {
+          "kind": "subtract",
+          "amount": 9.0,
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "distance": 184.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 60,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 196.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 40,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 208.0,
+      "kind": "wave",
+      "enemy_id": "enm_runner_a",
+      "count": 24,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 210.0,
+      "kind": "elite",
+      "enemy_id": "enm_elite_brute",
+      "count": 1,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 232.0,
+      "kind": "gate_group",
+      "enemy_id": "",
+      "count": 0,
+      "formation": "line",
+      "gates": [
+        {
+          "kind": "weapon",
+          "amount": 1.0,
+          "side": "left"
+        },
+        {
+          "kind": "add",
+          "amount": 9.0,
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "distance": 248.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 60,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 260.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 36,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 272.0,
+      "kind": "wave",
+      "enemy_id": "enm_runner_a",
+      "count": 24,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 296.0,
+      "kind": "gate_group",
+      "enemy_id": "",
+      "count": 0,
+      "formation": "line",
+      "gates": [
+        {
+          "kind": "multiply",
+          "amount": 2.0,
+          "side": "left"
+        },
+        {
+          "kind": "fire_rate",
+          "amount": 0.15,
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "distance": 312.0,
+      "kind": "wave",
+      "enemy_id": "enm_walker_a",
+      "count": 50,
+      "formation": "line",
+      "gates": []
+    },
+    {
+      "distance": 324.0,
+      "kind": "wave",
+      "enemy_id": "enm_runner_a",
+      "count": 22,
+      "formation": "wedge",
+      "gates": []
+    },
+    {
+      "distance": 360.0,
+      "kind": "gate_group",
+      "enemy_id": "",
+      "count": 0,
+      "formation": "line",
+      "gates": [
+        {
+          "kind": "add",
+          "amount": 9.0,
+          "side": "left"
+        },
+        {
+          "kind": "subtract",
+          "amount": 9.0,
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "distance": 400.0,
+      "kind": "boss",
+      "enemy_id": "boss_mutant",
+      "count": 1,
+      "formation": "line",
+      "gates": []
+    }
+  ]
+}
