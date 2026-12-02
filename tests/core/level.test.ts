@@ -50,6 +50,18 @@ describe('data/levels JSON', () => {
     ]);
   });
 
+  it('level 1 is the design v0.2 layout: 118 walkers in nine waves, six gate pairs, no obstacles or chests', () => {
+    const level = getLevel(1);
+    expect(level.gruntTotal).toBe(118);
+    expect(gruntSpawnTotal(level)).toBe(118);
+    const waves = level.events.filter((e) => e.kind === 'wave');
+    expect(waves).toHaveLength(9);
+    expect(waves.every((w) => w.enemyId === 'enm_walker_a')).toBe(true);
+    expect(gateGroups(level).map((g) => g.distance)).toEqual([15, 48, 95, 152, 208, 264]);
+    expect(gateGroups(level).every((g) => g.gates.length === 2)).toBe(true);
+    expect(new Set(level.events.map((e) => e.kind))).toEqual(new Set(['wave', 'gate_group', 'finale_elite']));
+  });
+
   it('throws RangeError for an unknown level', () => {
     expect(() => getLevel(99)).toThrow(RangeError);
   });
@@ -77,8 +89,9 @@ describe('parseLevel validation', () => {
 
   it('rejects unknown gate kinds', () => {
     const data = clone(raw01);
-    data.events[1]!.gates[0]!.kind = 'teleport';
-    expect(() => parseLevel(data)).toThrow(/events\[1\]\.gates\[0\]\.kind: expected one of add/);
+    const i = data.events.findIndex((e, j) => j > 0 && e.kind === 'gate_group');
+    data.events[i]!.gates[0]!.kind = 'teleport';
+    expect(() => parseLevel(data)).toThrow(new RegExp(`events\\[${i}\\]\\.gates\\[0\\]\\.kind: expected one of add`));
   });
 
   it('rejects unknown event kinds and formations', () => {

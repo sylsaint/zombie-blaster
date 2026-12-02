@@ -41,7 +41,7 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: E2E smoke (Playwright, 390x844 touch)
+      - name: E2E full level 1 flow (Playwright, 390x844 touch)
         run: npm run test:e2e
 
       - name: Upload screenshots
