@@ -161,35 +161,8 @@ test('menu → level 1 → drag, fire, gates, kills → upgrade → result → r
   await expect(page.getByTestId('hud-level')).toHaveText('第 1 关');
   await expect(page.getByTestId('weapon-name')).toHaveText('手枪');
 
-  // Steer left into the 15 m 武器+1 gate (touch) …
-  await touch.drag({ x: 260, y: 600 }, 60);
-  await expect.poll(async () => (await debug(page)).squadX).toBeLessThan(-1);
-  await expect.poll(async () => (await debug(page)).gatesPassed, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
-  const afterGate = await debug(page);
-  expect(TIERS[afterGate.weaponId]).toBeGreaterThanOrEqual(2);
-  await expect.poll(async () => {
-    const d = await debug(page);
-    return d.wornWeaponTier === TIERS[d.weaponId];
-  }).toBe(true);
-  await expect(page.getByTestId('weapon-name')).not.toHaveText('手枪');
-
-  // … then right for the + gates (mouse), staying right of centre.
-  await mouseDrag(page, { x: 60, y: 600 }, 340);
-  await expect.poll(async () => (await debug(page)).squadX).toBeGreaterThan(0.5);
-
-  // A second finger must never teleport the squad; only the first pointer steers.
-  const held = (await debug(page)).squadX;
-  await touch.send('touchStart', [{ x: 300, y: 650, id: 1 }]);
-  await touch.send('touchStart', [{ x: 300, y: 650, id: 1 }, { x: 30, y: 400, id: 2 }]);
-  for (const x of [25, 20, 10]) {
-    await touch.send('touchMove', [{ x: 300, y: 650, id: 1 }, { x, y: 400, id: 2 }]);
-  }
-  await page.waitForTimeout(150);
-  await touch.send('touchEnd', [{ x: 300, y: 650, id: 1 }]);
-  await touch.send('touchEnd', []);
-  expect(Math.abs((await debug(page)).squadX - held)).toBeLessThan(0.3);
-
-  // The 3-choice modal pauses the run; it is answered whenever it shows up below.
+  // The 3-choice modal pauses the run and swallows drags. It can open at any moment on a slow
+  // machine, so every step below answers it first and retries.
   let upgradeShot = false;
   const answerUpgrade = async (d: Debug): Promise<void> => {
     const cards = page.locator('[data-testid^="upgrade-card-"]:visible');
@@ -205,20 +178,64 @@ test('menu → level 1 → drag, fire, gates, kills → upgrade → result → r
     await page.getByTestId('upgrade-card-0').tap();
     await expect.poll(async () => (await debug(page)).screen).not.toBe('upgrade');
   };
+  /** Polls `step` while playing, answering any upgrade modal in between, until it returns true. */
+  const whilePlaying = async (step: (d: Debug) => Promise<boolean>, timeout = 60_000): Promise<void> => {
+    await expect.poll(async () => {
+      const d = await debug(page);
+      if (d.screen === 'upgrade') {
+        await answerUpgrade(d);
+        return false;
+      }
+      return d.screen === 'playing' && (await step(d));
+    }, { timeout, intervals: [250] }).toBe(true);
+  };
 
-  // Combat: the squad auto-fires and kills walkers. The screenshot is retaken if a modal opened meanwhile.
-  await expect.poll(async () => {
-    const d = await debug(page);
-    if (d.screen === 'upgrade') {
-      await answerUpgrade(d);
+  // Steer left (touch) until a 武器+1 gate (15 / 48 / 95 m) upgrades the weapon and the outfit with it …
+  await whilePlaying(async (d) => {
+    if (d.squadX > -1) {
+      await touch.drag({ x: 260, y: 600 }, 60);
+    }
+    return TIERS[d.weaponId]! >= 2 && d.wornWeaponTier === TIERS[d.weaponId];
+  });
+  await expect(page.getByTestId('weapon-name')).not.toHaveText('手枪');
+
+  // … then right (mouse) for the + gates.
+  await whilePlaying(async (d) => {
+    if (d.squadX > 0.5) {
+      return true;
+    }
+    await mouseDrag(page, { x: 60, y: 600 }, 340);
+    await page.waitForTimeout(300);
+    return (await debug(page)).squadX > 0.5;
+  });
+
+  // A second finger must never teleport the squad; only the first pointer steers.
+  await whilePlaying(async (d) => {
+    const held = d.squadX;
+    await touch.send('touchStart', [{ x: 300, y: 650, id: 1 }]);
+    await touch.send('touchStart', [{ x: 300, y: 650, id: 1 }, { x: 30, y: 400, id: 2 }]);
+    for (const x of [25, 20, 10]) {
+      await touch.send('touchMove', [{ x: 300, y: 650, id: 1 }, { x, y: 400, id: 2 }]);
+    }
+    await page.waitForTimeout(150);
+    await touch.send('touchEnd', [{ x: 300, y: 650, id: 1 }]);
+    await touch.send('touchEnd', []);
+    const after = await debug(page);
+    if (after.screen !== 'playing' || after.upgradesOffered !== d.upgradesOffered) {
       return false;
     }
-    if (!(d.kills > 0 && d.enemiesAlive >= 4 && d.screen === 'playing')) {
+    expect(Math.abs(after.squadX - held)).toBeLessThan(0.3);
+    return true;
+  });
+
+  // Combat: the squad auto-fires and kills walkers. The screenshot is retaken if a modal opened meanwhile.
+  await whilePlaying(async (d) => {
+    if (!(d.kills > 0 && d.enemiesAlive >= 4)) {
       return false;
     }
     await shot(page, 'combat.png');
     return (await debug(page)).screen === 'playing';
-  }, { timeout: 90_000, intervals: [250] }).toBe(true);
+  }, 90_000);
   const combat = await debug(page);
   expect(combat.drawCalls).toBeGreaterThan(0);
   expect(combat.drawCalls).toBeLessThan(60);
