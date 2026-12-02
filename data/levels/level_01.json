@@ -3,7 +3,7 @@
   "chapter": 1,
   "title": "第 1 关",
   "hp_multiplier": 1.0,
-  "grunt_total": 133,
+  "grunt_total": 118,
   "gate_group_count": 6,
   "advance_elite_count": 0,
   "elite_hp": 4800.0,
@@ -25,14 +25,6 @@
   "three_star_chest_paid_separately": true,
   "fail_coin_ratio": 0.3,
   "events": [
-    {
-      "distance": 20.0,
-      "kind": "wave",
-      "enemy_id": "enm_walker_a",
-      "count": 15,
-      "formation": "wedge",
-      "gates": []
-    },
     {
       "distance": 15.0,
       "kind": "gate_group",
