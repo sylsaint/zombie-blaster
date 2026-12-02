@@ -1,17 +1,16 @@
 import './style.css';
 import { AudioEngine, comboRate } from './audio/audio-engine';
-import type { SfxId } from './audio/sfx-manifest';
+import type { GameData } from './core/data';
 import { Game, MAX_STEP } from './core/game';
-import { getLevel, levelCount } from './core/levels';
 import type { RunEvent } from './core/sim';
-import { getSkill } from './core/skills';
-import type { WeaponId } from './core/weapons';
+import { fetchGameData } from './data/load';
 import { exposeDebug } from './debug';
+import { FxCanvas, numberStyle, type HpBar } from './render/fx-canvas';
 import { GameRenderer } from './render/game-renderer';
 import { createRenderer } from './render/renderer';
 import { SaveStore } from './storage/save-store';
-import { DragInput } from './ui/drag-input';
-import { Overlay, type FloatKind } from './ui/overlay';
+import { AimInput } from './ui/aim-input';
+import { Overlay, type FloatKind, type SkillSlot } from './ui/overlay';
 
 function requireElement<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -22,8 +21,10 @@ function requireElement<T extends HTMLElement>(selector: string): T {
 }
 
 const BASE = import.meta.env.BASE_URL;
+const DISPLAY_FONT = '"ZB Display", "ZB Body", sans-serif';
 const app = requireElement<HTMLElement>('#app');
 const canvas = requireElement<HTMLCanvasElement>('#scene');
+const fxCanvasEl = requireElement<HTMLCanvasElement>('.fx-canvas');
 
 /** `?speed=N` (1–8) runs the game clock faster; a debugging and automation aid only. */
 const SPEED = (() => {
@@ -31,186 +32,288 @@ const SPEED = (() => {
   return Number.isFinite(raw) && raw >= 1 ? Math.min(raw, 8) : 1;
 })();
 
-const level = getLevel(1);
 const store = new SaveStore();
-const game = new Game(level, {
-  save: store.load().data,
-  seed: Math.floor(Math.random() * 2 ** 31),
-  levelCount: levelCount(),
-});
-
 const audio = new AudioEngine(BASE);
-audio.setMuted(game.save.settings.muted);
+const fx = new FxCanvas(fxCanvasEl, DISPLAY_FONT);
+let game: Game | null = null;
+let data: GameData | null = null;
+let view: GameRenderer | null = null;
+let contextLost = false;
+let menuSettings = false;
+
+const initialSave = store.load().data;
+audio.setMuted(initialSave.settings.muted);
 audio.install(window, document);
 
-const FIRE_CUE: Record<WeaponId, SfxId> = {
-  pistol: 'pistol',
-  rifle: 'rifle',
-  shotgun: 'shotgun',
-  gatling: 'gatling',
-  rocket: 'rocket',
+const tap = (): void => {
+  audio.unlock();
+  audio.play('tap');
 };
 
 const overlay = new Overlay(app, {
+  onSelectLevel: (index) => {
+    if (game?.selectLevel(index)) {
+      audio.play('tap');
+    }
+  },
   onStart: () => {
-    audio.unlock();
+    tap();
+    game?.start();
+  },
+  onArmory: (track) => {
+    if (game?.buyArmory(track)) {
+      audio.play('coin');
+      overlay.pulseArmory(track);
+    }
+  },
+  onCore: () => {
+    if (game?.cycleStartCore()) {
+      audio.play('tap');
+    }
+  },
+  onOpenSettings: () => {
+    tap();
+    menuSettings = true;
+    overlay.setSettings('menu');
+  },
+  onCloseSettings: () => {
     audio.play('tap');
-    game.start();
+    menuSettings = false;
+    overlay.setSettings(null);
+  },
+  onPause: () => {
+    tap();
+    game?.openPause();
+  },
+  onResume: () => {
+    audio.play('tap');
+    game?.closePause();
   },
   onBack: () => {
     audio.play('tap');
-    game.backToMenu();
+    game?.backToMenu();
   },
   onRetry: () => {
-    audio.play('tap');
-    game.retry();
+    tap();
+    game?.retry();
+  },
+  onNext: () => {
+    tap();
+    game?.next();
   },
   onMenu: () => {
     audio.play('tap');
-    game.backToMenu();
+    game?.backToMenu();
   },
-  onPick: (index) => game.pickUpgrade(index),
-  onAttack: () => {
-    if (game.buyAttack()) {
-      audio.play('coin');
+  onPick: (index) => game?.pickUpgrade(index),
+  onMute: () => game?.setMuted(!game.save.settings.muted),
+  onShake: () => {
+    game?.setShake(!game.save.settings.shake);
+    audio.play('tap');
+  },
+});
+
+const aim = new AimInput(app, {
+  enabled: () => game?.screen === 'playing' && view !== null,
+  onAim: (x, y) => {
+    const p = view?.groundAt(x, y);
+    if (p && game?.aimAt(p.x, p.z)) {
+      overlay.dismissDragHint();
     }
   },
-  onMute: () => game.setMuted(!game.save.settings.muted),
+  onRelease: () => game?.releaseAim(),
 });
-overlay.setLevelTitle(level.title);
-overlay.setSquadCount(game.squadCount);
-overlay.setSave(game.save, level.levelIndex);
-overlay.setWeapon(game.run.weapon.name);
-overlay.showScreen(game.screen);
 
-let view: GameRenderer | null = null;
-let contextLost = false;
-let dragDistance = 0;
-
-function squadPoint(): { x: number; y: number } {
+function stagePoint(x: number, y: number, z: number): { x: number; y: number } {
   if (view) {
-    return view.projectSquad(game.run, 2.3);
+    return view.project(x, y, z);
   }
   const rect = app.getBoundingClientRect();
-  return { x: rect.width / 2, y: rect.height * 0.72 };
+  return { x: rect.width / 2, y: rect.height * 0.5 };
 }
 
-function float(text: string, kind: FloatKind, dy = 0): void {
-  const p = squadPoint();
-  overlay.floatText(text, kind, p.x, p.y - 30 + dy);
+function banner(text: string, kind: FloatKind, yRatio = 0.3): void {
+  const rect = app.getBoundingClientRect();
+  overlay.floatText(text, kind, rect.width / 2, rect.height * yRatio);
+}
+
+let xpTarget = { x: 0, y: 0 };
+function measureXpTarget(): void {
+  const bar = overlay.get('xp-fill').parentElement;
+  const appRect = app.getBoundingClientRect();
+  if (bar) {
+    const r = bar.getBoundingClientRect();
+    xpTarget = { x: r.left - appRect.left + r.width * 0.5, y: r.top - appRect.top + r.height / 2 };
+  }
 }
 
 function onRunEvent(e: RunEvent): void {
   switch (e.type) {
     case 'fire':
-      audio.play(FIRE_CUE[e.weapon]);
+      audio.play('rifle', { volume: e.bullets > 1 ? 1.1 : 1 });
       view?.recoil();
       break;
-    case 'hit':
-      audio.play(e.kind === 'grunt' ? 'hit' : 'hitMetal');
-      break;
-    case 'kill':
-      if (!e.byContact) {
-        audio.play('die', { rate: comboRate(e.combo) });
+    case 'hit': {
+      const p = stagePoint(e.x, e.elite ? 3.6 : 1.9, e.z);
+      fx.numbers.spawn(String(Math.round(e.amount)), p.x, p.y, numberStyle(e.element, e.crit));
+      view?.burst(e.crit ? 'crit' : 'hit', e.x, 1.0, e.z);
+      audio.play('hit');
+      if (e.crit) {
+        audio.play('hitMetal');
       }
-      if (e.kind !== 'grunt') {
-        audio.play('explosionL');
+      break;
+    }
+    case 'kill': {
+      audio.play('die', { rate: comboRate(e.combo) });
+      view?.burst('kill', e.x, 0.8, e.z);
+      const p = stagePoint(e.x, 1, e.z);
+      for (let i = 0; i < Math.min(e.xp, 3); i++) {
+        fx.orbs.spawn(p.x + i * 6, p.y);
+      }
+      if (e.elite) {
+        view?.burst('gold', e.x, 1.4, e.z);
         view?.addTrauma(0.5);
+        audio.play('explosionL');
+        banner('精英击杀！', 'info', 0.36);
       }
       break;
-    case 'combo':
-      audio.play('combo');
-      float(`${e.count} 连杀`, 'info', -40);
-      break;
+    }
     case 'explosion':
-      audio.play('explosionS');
-      view?.addTrauma(0.25);
-      break;
-    case 'gate':
-      audio.play(e.outcome.buff ? 'gateGood' : 'gateBad');
-      float(e.outcome.text, e.outcome.buff ? 'good' : 'bad');
-      view?.pulseSquad();
-      break;
-    case 'weapon':
-      audio.play('weaponUp');
-      overlay.setWeapon(e.weapon.name);
-      break;
-    case 'squadLoss':
-      audio.play('squadLoss');
-      if (e.cause !== 'gate') {
-        float(`-${e.amount}`, 'bad', 24);
+      if (e.big) {
+        view?.burst('explosion', e.x, 0.6, e.z);
+        view?.addTrauma(e.radius > 3.5 ? 0.3 : 0.2);
+        audio.play(e.radius > 3.5 ? 'explosionL' : 'explosionM');
+      } else {
+        view?.burst('explosion', e.x, 0.6, e.z, 4);
+        audio.play('explosionS', { volume: 0.6 });
       }
+      break;
+    case 'chain':
+      audio.play('warning');
+      audio.play('explosionS', { volume: 0.7 });
+      break;
+    case 'bolt':
+      view?.burst('electric', e.x, 0.6, e.z);
+      view?.addTrauma(0.08);
+      break;
+    case 'freeze':
+      view?.burst('ice', e.x, 0.9, e.z);
+      audio.play('iceCrack', { rate: 1.35, exact: true });
+      break;
+    case 'spit':
+      audio.play('groan', { volume: 0.6 });
+      break;
+    case 'wallHit': {
+      const x = (Math.random() * 2 - 1) * 3.5;
+      const p = stagePoint(x, 1.6, -0.6);
+      fx.numbers.spawn(`-${Math.round(e.amount)}`, p.x, p.y, 'wall');
+      view?.burst(e.ranged ? 'acid' : 'wall', x, 1.2, -0.7);
+      view?.wallHit();
+      view?.addTrauma(0.2);
       overlay.flashDamage();
-      view?.addTrauma(0.3);
+      audio.play('hitMetal', { volume: 0.8 });
+      break;
+    }
+    case 'shockwave':
+      view?.addTrauma(0.5);
+      audio.play('bossSlam');
+      audio.play('gateGood');
+      banner('防线冲击波！', 'good', 0.42);
       break;
     case 'eliteSpawn':
-      audio.play('groan');
+      audio.play('bossWarning');
+      banner('精英来袭！', 'bad', 0.26);
       break;
-    case 'finale':
-      float('精英来袭！', 'info', -60);
+    case 'eliteKill':
+      audio.play('levelUp');
+      audio.play('coinTally');
+      banner(`精英轮盘 ×${e.picks}`, 'info', 0.44);
       break;
-    case 'slamWarn':
-      audio.play('warning');
+    case 'wave':
+      banner(`第 ${e.index}/${e.total} 波`, 'info', 0.24);
+      if (e.index > 1) {
+        audio.play('warning', { volume: 0.7 });
+      }
       break;
-    case 'slam':
-      audio.play('eliteSlam');
-      view?.addTrauma(e.hit ? 0.45 : 0.2);
+    case 'skill':
+      overlay.castSkill(e.id);
+      audio.play(e.id === 'thermobaric' ? 'rocket' : e.id === 'dry_ice' ? 'iceCrack' : 'warning', e.id === 'dry_ice' ? { rate: 1.2, exact: true } : {});
       break;
-    case 'gateMissed':
+    case 'repair':
+      banner(`城墙 +${Math.round(e.amount)}`, 'good', 0.6);
+      audio.play('gateGood');
+      break;
     case 'levelUp':
+    case 'hitStop':
     case 'end':
       break;
   }
 }
 
-game.on((event) => {
-  switch (event.type) {
-    case 'screen':
-      overlay.showScreen(event.to);
-      if (event.to === 'playing' && event.from !== 'upgrade') {
-        overlay.setWeapon(game.run.weapon.name);
-        overlay.setProgress(0);
-        dragDistance = 0;
-      }
-      break;
-    case 'squad':
-      overlay.setSquadCount(event.count);
-      break;
-    case 'run':
-      onRunEvent(event.event);
-      break;
-    case 'offer':
-      overlay.showOffer(event.cards.map((id) => ({ spec: getSkill(id), level: game.run.skills[id] })));
-      audio.play('levelUp');
-      break;
-    case 'picked':
-      audio.play('cardPick');
-      break;
-    case 'result':
-      overlay.showResult(event.result);
-      audio.play(event.result.summary.outcome === 'win' ? 'win' : 'lose');
-      if (event.result.reward.coins > 0) {
-        audio.play('coinTally');
-      }
-      break;
-    case 'save':
-      store.save(event.save);
-      overlay.setSave(event.save, level.levelIndex);
-      audio.setMuted(event.save.settings.muted);
-      break;
+function refreshMenu(): void {
+  if (game && data) {
+    overlay.setMenu(data, game.save, game.level);
   }
-});
+}
 
-new DragInput(app, {
-  enabled: () => game.screen === 'playing',
-  onDrag: (dx, width) => {
-    game.drag(dx, width);
-    dragDistance += Math.abs(dx);
-    if (dragDistance > 24) {
-      overlay.dismissDragHint();
+function bindGame(g: Game): void {
+  g.on((event) => {
+    switch (event.type) {
+      case 'screen':
+        overlay.showScreen(event.to);
+        if (event.to === 'playing' && (event.from === 'menu' || event.from === 'result')) {
+          overlay.resetHud();
+          fx.clear();
+          view?.clearTransient();
+          audio.startBgm();
+          requestAnimationFrame(measureXpTarget);
+        }
+        if (event.to !== 'playing') {
+          aim.cancel();
+        }
+        if (event.to === 'menu') {
+          audio.stopBgm();
+          fx.clear();
+          refreshMenu();
+        } else if (event.to === 'result') {
+          audio.stopBgm();
+        }
+        break;
+      case 'run':
+        onRunEvent(event.event);
+        break;
+      case 'offer':
+        overlay.showOffer(event.offer);
+        audio.play('levelUp');
+        break;
+      case 'picked':
+        audio.play('cardPick');
+        break;
+      case 'result':
+        overlay.showResult(event.result, g.level);
+        audio.play(event.result.summary.outcome === 'win' ? 'win' : 'lose');
+        if (event.result.reward.coins > 0) {
+          audio.play('coinTally');
+        }
+        break;
+      case 'level':
+        refreshMenu();
+        break;
+      case 'save':
+        store.save(event.save);
+        audio.setMuted(event.save.settings.muted);
+        overlay.setMuted(event.save.settings.muted);
+        overlay.setShake(event.save.settings.shake);
+        if (view) {
+          view.shake.enabled = event.save.settings.shake;
+        }
+        if (g.screen === 'menu') {
+          refreshMenu();
+        }
+        break;
     }
-  },
-});
+  });
+}
 
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -219,9 +322,10 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 let last = performance.now();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    game.pause();
+    game?.pause();
+    aim.cancel();
   } else {
-    game.resume();
+    game?.resume();
     last = performance.now();
   }
 });
@@ -229,14 +333,8 @@ document.addEventListener('visibilitychange', () => {
 const created = createRenderer(canvas);
 if (created.ok) {
   const renderer = new GameRenderer(created.renderer);
+  renderer.shake.enabled = initialSave.settings.shake;
   view = renderer;
-  const resize = (): void => {
-    const rect = app.getBoundingClientRect();
-    renderer.resize(rect.width, rect.height, window.devicePixelRatio);
-  };
-  new ResizeObserver(resize).observe(app);
-  resize();
-
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     contextLost = true;
@@ -244,74 +342,157 @@ if (created.ok) {
   canvas.addEventListener('webglcontextrestored', () => {
     contextLost = false;
   });
-
   void renderer.load(BASE);
-  void document.fonts
-    .load('64px "ZB Display"', '高速+10武器')
-    .catch(() => [])
-    .then(() => renderer.fontsReady());
 } else {
   console.warn(`[zombie-blaster] WebGL unavailable (${created.reason}); UI only.`);
   canvas.hidden = true;
   overlay.showWebGLFallback();
 }
 
-exposeDebug(() => {
-  const run = game.run;
-  return {
-    screen: game.screen,
-    level: level.levelIndex,
-    distance: run.distance,
-    squadX: run.squadX,
-    squadCount: run.count,
-    weaponId: run.weapon.id,
-    wornWeaponTier: view?.wornWeaponTier ?? run.weaponTier,
-    enemiesAlive: run.enemiesAlive,
-    kills: run.kills,
-    gatesPassed: run.gatesPassed,
-    upgradesOffered: game.upgradesOffered,
-    offer: game.offer ?? [],
-    result: game.outcome,
-    stars: game.result?.reward.stars ?? 0,
-    coins: game.save.coins,
-    paused: game.paused,
-    audioUnlocked: audio.unlocked,
-    audioState: audio.state,
-    sfxLoaded: audio.loaded,
-    muted: audio.muted,
-    drawCalls: view?.drawCalls ?? 0,
-    rendererReady: view !== null && !contextLost,
-    glbLoaded: view?.glbLoaded ?? false,
-  };
-});
+const resize = (): void => {
+  const rect = app.getBoundingClientRect();
+  view?.resize(rect.width, rect.height, window.devicePixelRatio);
+  fx.resize(rect.width, rect.height, window.devicePixelRatio);
+  measureXpTarget();
+};
+new ResizeObserver(resize).observe(app);
+resize();
 
-let lastX = game.squadX;
-const tick = (now: number): void => {
+function skillSlots(g: Game): SkillSlot[] {
+  return g.run.skills.map((s) => {
+    const cd = s.spec.cooldown > 0 ? s.cooldownT / s.spec.cooldown : 0;
+    return { id: s.spec.id, name: s.spec.name, element: s.spec.element, cooldown: cd, upgrades: s.upgrades.size, maxUpgrades: s.spec.upgrades.length };
+  });
+}
+
+const bars: HpBar[] = [];
+
+function frame(now: number): void {
   const real = Math.min(Math.max((now - last) / 1000, 0), 0.25);
   last = now;
+  const g = game;
+  if (!g) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const scale = g.timeScale;
   let remaining = real * SPEED;
   while (remaining > 1e-6) {
     const step = Math.min(remaining, MAX_STEP);
-    game.update(step);
+    g.update(step);
     remaining -= step;
   }
-  const dt = real;
-  const lateralVelocity = dt > 0 ? (game.squadX - lastX) / dt : 0;
-  lastX = game.squadX;
-  const run = game.run;
-  const inRun = game.screen === 'playing' || game.screen === 'upgrade';
+  const run = g.run;
+  const inRun = g.screen !== 'menu';
+  bars.length = 0;
   if (inRun) {
-    overlay.setProgress(run.progress);
-    const elite = run.enemies.find((e) => e.finale && e.spec.kind !== 'grunt');
-    overlay.setElite(elite && run.inFinale ? elite.hp / elite.maxHp : null, elite?.spec.name);
+    const elite = run.enemies.find((e) => e.state === 'alive' && e.spec.elite);
+    overlay.setHud({
+      wave: run.wavesStarted,
+      waveCount: run.waveCount,
+      xpLevel: run.levelUps + 1,
+      xpRatio: run.xp / run.xpToNext,
+      progress: run.progress,
+      elite: elite ? elite.hp / elite.maxHp : null,
+      wallHp: run.wallHp,
+      wallMax: run.wallMax,
+      skills: skillSlots(g),
+    });
+    if (view) {
+      for (const e of run.enemies) {
+        if (e.state === 'alive' && e.spec.elite) {
+          const p = view.projectEnemyHead(e.spec.model, e.spec.scale, e.x, e.z);
+          bars.push({ x: p.x, y: p.y - 6, ratio: e.hp / e.maxHp });
+        }
+      }
+    }
   }
-  if (view && !contextLost) {
-    view.frame({ screen: game.screen, run, time: now / 1000, dt, lateralVelocity });
+  if (view && !contextLost && data) {
+    view.frame({
+      screen: g.screen,
+      run: inRun ? run : null,
+      theme: g.level.theme,
+      levelIndex: g.level.levelIndex,
+      time: now / 1000,
+      dt: g.hidden ? 0 : real,
+      simDt: g.hidden ? 0 : real * SPEED * scale,
+    });
   }
-  if (inRun) {
-    const p = squadPoint();
-    overlay.setSquadTag(p.x, p.y);
+  fx.frame(g.hidden ? 0 : real, xpTarget, bars);
+  requestAnimationFrame(frame);
+}
+
+exposeDebug(() => {
+  const g = game;
+  const run = g?.run;
+  return {
+    screen: g?.screen ?? 'menu',
+    level: g?.level.levelIndex ?? 1,
+    time: run?.time ?? 0,
+    wallHp: run?.wallHp ?? 0,
+    wallMax: run?.wallMax ?? 0,
+    shockwaveFired: run?.shockwaveFired ?? false,
+    aimMode: run?.aimMode ?? 'auto',
+    aimAngle: run?.aimAngle ?? 0,
+    enemiesAlive: run?.enemiesAlive ?? 0,
+    spawned: run?.spawned ?? 0,
+    kills: run?.kills ?? 0,
+    shotsFired: run?.shotsFired ?? 0,
+    wave: run?.wavesStarted ?? 0,
+    waveCount: run?.waveCount ?? 0,
+    xp: run?.xp ?? 0,
+    xpToNext: run?.xpToNext ?? 0,
+    levelUps: run?.levelUps ?? 0,
+    upgradesOffered: g?.upgradesOffered ?? 0,
+    offer: g?.offer?.cards.map((c) => c.id) ?? [],
+    offerSource: g?.offer?.source ?? null,
+    skills: run?.skills.map((s) => s.spec.id) ?? [],
+    affixes: run ? Object.entries(run.affixLevels).flatMap(([id, lv]) => (lv > 0 ? [`${id}:${lv}`] : [])) : [],
+    timeScale: g?.timeScale ?? 0,
+    hitStopping: g?.hitStopping ?? false,
+    result: g?.outcome ?? null,
+    stars: g?.result?.reward.stars ?? 0,
+    coins: g?.save.coins ?? 0,
+    blueprints: g?.save.blueprints ?? 0,
+    unlocked: g?.save.unlocked ?? 1,
+    paused: g?.hidden ?? false,
+    audioUnlocked: audio.unlocked,
+    audioState: audio.state,
+    sfxLoaded: audio.loaded,
+    bgmLoaded: audio.bgmLoaded,
+    bgmPlaying: audio.bgmPlaying,
+    bgmRate: audio.bgmPlaybackRate,
+    muted: audio.muted,
+    shake: view?.shake.enabled ?? false,
+    trauma: view?.shake.trauma ?? 0,
+    damageNumbers: fx.numbers.active,
+    particles: view?.particleCount ?? 0,
+    drawCalls: view?.drawCalls ?? 0,
+    rendererReady: view !== null && !contextLost && game !== null,
+    glbLoaded: view?.glbLoaded ?? false,
+    wallGlbLoaded: view?.wallGlbLoaded ?? false,
+    dataReady: game !== null,
+  };
+});
+
+async function boot(): Promise<void> {
+  try {
+    data = await fetchGameData(BASE);
+  } catch (err) {
+    console.error('[zombie-blaster] game data failed to load:', err);
+    overlay.showWebGLFallback();
+    return;
   }
-  requestAnimationFrame(tick);
-};
-requestAnimationFrame(tick);
+  const g = new Game(data, { save: initialSave, seed: Math.floor(Math.random() * 2 ** 31) });
+  bindGame(g);
+  overlay.buildLevels(data.chapter);
+  game = g;
+  refreshMenu();
+  overlay.showScreen(g.screen);
+  if (menuSettings) {
+    overlay.setSettings('menu');
+  }
+}
+
+requestAnimationFrame(frame);
+void boot();

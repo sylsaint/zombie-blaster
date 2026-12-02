@@ -1,35 +1,60 @@
 import type { Screen } from './core/game';
+import type { OfferSource } from './core/sim';
 import type { Outcome } from './core/rewards';
-import type { WeaponId } from './core/weapons';
 
 export interface ZbDebug {
   readonly screen: Screen;
   readonly level: number;
-  /** Metres travelled in the current run. */
-  readonly distance: number;
-  readonly squadX: number;
-  readonly squadCount: number;
-  readonly weaponId: WeaponId;
-  /** Weapon tier the soldier meshes currently wear (should always equal the run's tier). */
-  readonly wornWeaponTier: number;
+  /** Simulation seconds of the current run. */
+  readonly time: number;
+  readonly wallHp: number;
+  readonly wallMax: number;
+  readonly shockwaveFired: boolean;
+  readonly aimMode: 'auto' | 'manual';
+  /** Gun heading in radians (0 = up the field). */
+  readonly aimAngle: number;
   readonly enemiesAlive: number;
+  readonly spawned: number;
   readonly kills: number;
-  readonly gatesPassed: number;
+  readonly shotsFired: number;
+  readonly wave: number;
+  readonly waveCount: number;
+  readonly xp: number;
+  readonly xpToNext: number;
+  /** Level-ups earned this run. */
+  readonly levelUps: number;
   readonly upgradesOffered: number;
-  /** Skill ids on the open upgrade modal, empty when closed. */
+  /** Card ids on the open upgrade modal, empty when closed. */
   readonly offer: readonly string[];
+  readonly offerSource: OfferSource | null;
+  readonly skills: readonly string[];
+  /** Affix levels as `id:level` for every affix above 0. */
+  readonly affixes: readonly string[];
+  readonly timeScale: number;
+  readonly hitStopping: boolean;
   readonly result: Outcome | null;
   readonly stars: number;
   readonly coins: number;
+  readonly blueprints: number;
+  readonly unlocked: number;
   readonly paused: boolean;
   readonly audioUnlocked: boolean;
   readonly audioState: string;
   readonly sfxLoaded: number;
+  readonly bgmLoaded: boolean;
+  readonly bgmPlaying: boolean;
+  readonly bgmRate: number;
   readonly muted: boolean;
+  readonly shake: boolean;
+  readonly trauma: number;
+  readonly damageNumbers: number;
+  readonly particles: number;
   /** Draw calls of the last rendered frame. */
   readonly drawCalls: number;
   readonly rendererReady: boolean;
   readonly glbLoaded: boolean;
+  readonly wallGlbLoaded: boolean;
+  readonly dataReady: boolean;
 }
 
 declare global {
@@ -39,9 +64,11 @@ declare global {
 }
 
 const KEYS = [
-  'screen', 'level', 'distance', 'squadX', 'squadCount', 'weaponId', 'wornWeaponTier', 'enemiesAlive', 'kills',
-  'gatesPassed', 'upgradesOffered', 'offer', 'result', 'stars', 'coins', 'paused', 'audioUnlocked', 'audioState',
-  'sfxLoaded', 'muted', 'drawCalls', 'rendererReady', 'glbLoaded',
+  'screen', 'level', 'time', 'wallHp', 'wallMax', 'shockwaveFired', 'aimMode', 'aimAngle', 'enemiesAlive', 'spawned',
+  'kills', 'shotsFired', 'wave', 'waveCount', 'xp', 'xpToNext', 'levelUps', 'upgradesOffered', 'offer', 'offerSource',
+  'skills', 'affixes', 'timeScale', 'hitStopping', 'result', 'stars', 'coins', 'blueprints', 'unlocked', 'paused',
+  'audioUnlocked', 'audioState', 'sfxLoaded', 'bgmLoaded', 'bgmPlaying', 'bgmRate', 'muted', 'shake', 'trauma',
+  'damageNumbers', 'particles', 'drawCalls', 'rendererReady', 'glbLoaded', 'wallGlbLoaded', 'dataReady',
 ] as const satisfies readonly (keyof ZbDebug)[];
 
 /** Publishes a frozen, getter-only view of live state on window.__ZB_DEBUG__ for automated tests. */

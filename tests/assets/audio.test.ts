@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AudioEngine, comboRate } from '../../src/audio/audio-engine';
+import { AudioEngine, BGM_FILE, BGM_RAGE_RATE, BGM_VOLUME, comboRate, comboSemitones, DETUNE } from '../../src/audio/audio-engine';
 import { allSfxFiles, SFX } from '../../src/audio/sfx-manifest';
 
 const SFX_DIR = path.resolve('public/assets/audio/sfx');
@@ -27,19 +27,36 @@ describe('SFX manifest', () => {
     expect(id3 || sync).toBe(true);
   });
 
-  it('has the cues the level 1 loop plays', () => {
-    for (const id of ['pistol', 'rifle', 'shotgun', 'gatling', 'rocket', 'hit', 'die', 'gateGood', 'gateBad', 'weaponUp', 'levelUp', 'cardPick', 'win', 'lose'] as const) {
+  it('has the cues the defense line plays (art spec §6.2 mapping)', () => {
+    for (const id of ['rifle', 'hit', 'hitMetal', 'iceCrack', 'die', 'explosionS', 'explosionM', 'explosionL', 'warning', 'bossSlam', 'gateGood', 'levelUp', 'coinTally', 'cardPick', 'win', 'lose'] as const) {
       expect(SFX[id].files.length).toBeGreaterThan(0);
     }
+    expect(SFX.hit.files).toEqual(['sfx_hit_flesh_01', 'sfx_hit_flesh_02', 'sfx_hit_flesh_03']);
+    expect(SFX.die.files).toEqual(['sfx_zombie_die_01', 'sfx_zombie_die_02', 'sfx_zombie_die_03']);
+    expect(SFX.iceCrack.files).toEqual(['sfx_hit_metal_02']);
+  });
+
+  it('ships the 15 s battle BGM loop', () => {
+    const file = path.resolve('public', BGM_FILE);
+    const head = readFileSync(file).subarray(0, 3);
+    expect(head.toString('latin1') === 'ID3' || head[0] === 0xff).toBe(true);
+    expect(readFileSync(file).length).toBeGreaterThan(100_000);
   });
 });
 
-describe('combo pitch', () => {
-  it('rises one semitone per 10 kills, capped at an octave', () => {
+describe('combo pitch (AC-FX-04)', () => {
+  it('rises one semitone per 8 kills, capped at +12', () => {
     expect(comboRate(0)).toBe(1);
-    expect(comboRate(9)).toBe(1);
-    expect(comboRate(10)).toBeCloseTo(2 ** (1 / 12));
+    expect(comboRate(7)).toBe(1);
+    expect(comboRate(8)).toBeCloseTo(2 ** (1 / 12));
+    expect(comboRate(16)).toBeCloseTo(2 ** (2 / 12));
+    expect(comboSemitones(96)).toBe(12);
+    expect(comboSemitones(500)).toBe(12);
     expect(comboRate(500)).toBeCloseTo(2);
+  });
+
+  it('hits jitter within ±5% (playbackRate 0.95–1.05)', () => {
+    expect(DETUNE).toBe(0.05);
   });
 });
 
@@ -52,17 +69,22 @@ class FakeParam {
 
 class FakeNode {
   connect(): void {}
+  disconnect(): void {}
 }
 
 class FakeSource extends FakeNode {
   buffer: { duration: number } | null = null;
   playbackRate = new FakeParam();
+  loop = false;
   started = 0;
+  stopped = false;
   start(): void {
     this.started++;
     started.push(this);
   }
-  stop(): void {}
+  stop(): void {
+    this.stopped = true;
+  }
 }
 
 let started: FakeSource[] = [];
@@ -73,12 +95,14 @@ class FakeContext {
   currentTime = 0;
   destination = new FakeNode();
   masterGain: FakeParam | null = null;
+  gains: FakeParam[] = [];
   constructor() {
     contexts.push(this);
   }
   createGain(): { gain: FakeParam; connect(): void } {
     const node = { gain: new FakeParam(), connect: () => {} };
     this.masterGain ??= node.gain;
+    this.gains.push(node.gain);
     return node;
   }
   createBuffer(): { duration: number } {
@@ -141,8 +165,9 @@ describe('AudioEngine unlock and mute rules', () => {
     expect(contexts).toHaveLength(1);
     expect(engine.unlocked).toBe(true);
     expect(started).toHaveLength(1);
-    expect(fetch).toHaveBeenCalledTimes(42);
+    expect(fetch).toHaveBeenCalledTimes(43);
     expect(fetch).toHaveBeenCalledWith('/zombie-blaster/assets/audio/sfx/sfx_pistol_shot_01.mp3');
+    expect(fetch).toHaveBeenCalledWith('/zombie-blaster/assets/audio/bgm/bgm_battle_loop.mp3');
     expect(engine.loaded).toBe(42);
 
     engine.play('gateGood');
@@ -194,14 +219,52 @@ describe('AudioEngine unlock and mute rules', () => {
     expect(stop.mock.calls.length).toBeGreaterThan(0);
   });
 
-  it('a missing file only warns once and never throws', async () => {
+  it('missing files only warn (once for SFX, once for the BGM) and never throw', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 404 })));
     const engine = new AudioEngine('./');
     engine.unlock();
     await flush();
-    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledTimes(2);
     expect(() => engine.play('pistol')).not.toThrow();
+    expect(() => engine.startBgm()).not.toThrow();
+    expect(engine.bgmLoaded).toBe(false);
+    expect(engine.bgmPlaying).toBe(false);
+  });
+
+  it('the BGM loops at 35% under the master bus, follows mute and has the boss-rage rate hook', async () => {
+    const engine = new AudioEngine('./');
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    engine.install(new EventTarget(), doc as unknown as Document);
+    engine.startBgm();
+    expect(engine.bgmPlaying).toBe(false);
+    engine.unlock();
+    await flush();
+    const ctx = contexts[0]!;
+    expect(BGM_VOLUME).toBe(0.35);
+    expect(ctx.gains[1]?.value).toBe(0.35);
+    expect(engine.bgmLoaded).toBe(true);
+    expect(engine.bgmPlaying).toBe(true);
+    const bgm = started.find((s) => s.loop);
+    expect(bgm).toBeDefined();
+    engine.setBgmRate(BGM_RAGE_RATE);
+    expect(bgm?.playbackRate.value).toBe(1.08);
+    expect(engine.bgmPlaybackRate).toBe(1.08);
+    engine.setMuted(true);
+    expect(ctx.masterGain?.value).toBe(0);
+    engine.setMuted(false);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await flush();
+    expect(ctx.state).toBe('suspended');
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    engine.stopBgm();
+    expect(bgm?.stopped).toBe(true);
+    expect(engine.bgmPlaying).toBe(false);
+    engine.startBgm();
+    expect(engine.bgmPlaybackRate).toBe(1);
+    expect(engine.bgmPlaying).toBe(true);
   });
 
   it('does nothing without Web Audio support', () => {
