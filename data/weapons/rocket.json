@@ -1,0 +1,20 @@
+{
+  "weapon_name": "火箭炮",
+  "tier": 5,
+  "outfit_tier": 3,
+  "damage": 60.0,
+  "interval": 0.7,
+  "pellets": 1,
+  "spread_degrees": 0.0,
+  "bullet_speed": 30.0,
+  "bullet_range": 30.0,
+  "pierce": 0,
+  "explosion_radius": 2.0,
+  "body_mesh_path": "assets/models/chr_soldier_c.glb",
+  "weapon_mesh_path": "assets/models/wpn_rocket.glb",
+  "muzzle_offset": [
+    0.33,
+    0.59,
+    -1.086
+  ]
+}

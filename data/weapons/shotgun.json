@@ -1,0 +1,20 @@
+{
+  "weapon_name": "霰弹枪",
+  "tier": 3,
+  "outfit_tier": 2,
+  "damage": 9.0,
+  "interval": 0.55,
+  "pellets": 5,
+  "spread_degrees": 30.0,
+  "bullet_speed": 30.0,
+  "bullet_range": 30.0,
+  "pierce": 0,
+  "explosion_radius": 0.0,
+  "body_mesh_path": "assets/models/chr_soldier_b.glb",
+  "weapon_mesh_path": "assets/models/wpn_shotgun.glb",
+  "muzzle_offset": [
+    0.33,
+    0.59,
+    -1.24
+  ]
+}

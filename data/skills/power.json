@@ -1,0 +1,9 @@
+{
+  "title": "火力强化",
+  "blurb": "伤害 +20%",
+  "max_level": 5,
+  "magnitude": 0.2,
+  "core": false,
+  "spread_degrees": 0.0,
+  "effect": "power"
+}
