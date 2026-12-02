@@ -22,16 +22,16 @@ function clone<T>(v: T): T {
 describe('public/data tables', () => {
   it('every JSON file in public/data parses and cross-validates', () => {
     const files = readdirSync(DATA_DIR).filter((f) => f.endsWith('.json')).sort();
-    expect(files).toEqual(['affixes.json', 'chapter.json', 'combat.json', 'enemies.json', 'level_01.json', 'level_02.json', 'skills.json']);
+    expect(files).toEqual(['affixes.json', 'chapter.json', 'combat.json', 'enemies.json', 'level_01.json', 'level_02.json', 'level_03.json', 'level_04.json', 'level_05.json', 'level_06.json', 'skills.json']);
     expect(() => parseGameData(rawData())).not.toThrow();
   });
 
-  it('the chapter lists 6 levels: 1–2 shipped, 3–6 upcoming', () => {
+  it('the chapter lists 6 playable levels', () => {
     const data = gameData();
     expect(data.chapter.levels.map((l) => l.index)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(data.chapter.levels.map((l) => l.file !== null)).toEqual([true, true, false, false, false, false]);
-    expect([1, 2, 3, 4, 5, 6].map((i) => isPlayable(data, i))).toEqual([true, true, false, false, false, false]);
-    expect(() => getLevel(data, 3)).toThrow();
+    expect(data.chapter.levels.map((l) => l.file !== null)).toEqual([true, true, true, true, true, true]);
+    expect([1, 2, 3, 4, 5, 6].map((i) => isPlayable(data, i))).toEqual([true, true, true, true, true, true]);
+    expect(getLevel(data, 6).title).toBe('末日收费站');
   });
 });
 
@@ -39,11 +39,11 @@ describe('level_01.json · 城郊公路', () => {
   const data = gameData();
   const level = getLevel(data, 1);
 
-  it('has 220 enemies plus one teaching elite and no resistances', () => {
+  it('has 320 enemies plus one teaching elite and no resistances', () => {
     expect(level.title).toBe('城郊公路');
-    expect(level.gruntTotal).toBe(220);
+    expect(level.gruntTotal).toBe(320);
     const counts = byEnemy(level);
-    expect(countSpawns(level, data.enemies, false)).toBe(220);
+    expect(countSpawns(level, data.enemies, false)).toBe(320);
     expect(countSpawns(level, data.enemies, true)).toBe(1);
     expect(counts.get('elite')).toBe(1);
     for (const id of counts.keys()) {

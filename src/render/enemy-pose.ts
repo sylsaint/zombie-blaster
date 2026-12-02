@@ -1,8 +1,8 @@
 import { CORPSE_TIME, HIT_FLASH_TIME, SQUASH_TIME } from '../core/sim';
 import type { Enemy } from '../core/entities';
 
-/** feel.md: squash-and-stretch to scale (1.15, 0.85, 1.15), springing back over 80 ms. */
-export const SQUASH = 0.15;
+/** Art v0.4: squash-and-stretch to scale (1.28, 0.72, 1.28). */
+export const SQUASH = 0.28;
 /** Hit flash drives instanceColor above white; 2.6 reads as a pure white flash on the palette. */
 export const FLASH_BOOST = 2.6;
 
@@ -38,6 +38,10 @@ export function enemyPose(e: Enemy, time: number): EnemyPose {
     pose.sy = shrink;
     return pose;
   }
+  if (e.spec.category === 'air') {
+    pose.dy += 1.6;
+    pose.roll += Math.sin(time * 8 + e.phase) * 0.18;
+  }
   pose.flash = Math.min(1, e.flashT / HIT_FLASH_TIME);
   const squash = Math.min(1, e.squashT / SQUASH_TIME);
   pose.sx = 1 + SQUASH * squash;
@@ -54,8 +58,8 @@ export function enemyPose(e: Enemy, time: number): EnemyPose {
   if (e.attacking) {
     pose.pitch = -0.2 - Math.max(0, Math.sin(phase)) * 0.35;
   } else {
-    pose.dy = Math.abs(Math.sin(phase)) * (e.spec.elite ? 0.06 : 0.05);
-    pose.roll = Math.sin(phase) * (e.spec.elite ? 0.06 : 0.1);
+    pose.dy += Math.abs(Math.sin(phase)) * (e.spec.elite ? 0.06 : 0.05);
+    pose.roll += Math.sin(phase) * (e.spec.elite ? 0.06 : 0.1);
     pose.pitch = e.spec.speed > 3 ? -0.22 : -0.05;
   }
   return pose;

@@ -4,9 +4,9 @@
 
 现在是浏览器版本：**Three.js + TypeScript + Vite**，部署在 GitHub Pages（合入 `master` 后在 <https://sylsaint.github.io/zombie-blaster/> 试玩）。旧的 Godot 4 工程完整保留在分支 [`archive/godot-v0.1.2`](https://github.com/sylsaint/zombie-blaster/tree/archive/godot-v0.1.2)。
 
-当前进度（Plan 2 阶段一）：1000 血防线与 50% 冲击波、自动瞄准最近僵尸、按住拖动准星集火、经验升级三选一（技能栏 4 格）、温压弹 / 干冰弹 / 电磁穿刺三大技能及进阶、齐射 / 连发 / 穿甲 / 分裂与元素词条、精英轮盘、全套打击感（闪白、击退、粒子、伤害数字、震屏、顿帧、连杀升调）、战斗 BGM，第一章第 1 关「城郊公路」和第 2 关「废弃立交」，星级（按防线剩余血量）、失败保底奖励、军械库与本地存档。规则以 `docs/design/` 为准，美术规范见 `docs/art/web-defense-art-spec.md`，测试计划见 `docs/qa/web-m1-test-plan.md`。
+当前进度（Plan 2 阶段二 + v0.3.1 手感）：1000 血防线与 50% 冲击波、自动瞄准与拖动集火、经验三选一（第一次同时出枪械质变和主动技能，技能栏最多 4 格居中）、温压弹 / 干冰弹 / 电磁穿刺（天雷从天空劈下）/ 装甲车 / 燃油弹 / 旋风加农及进阶、枪械词条会换枪模并显示「枪械 Lv.N」、精英轮盘、加强后的命中反馈（普通命中不冻帧）与战斗 BGM（Boss 狂暴时 `playbackRate` 1.08）。第一章 6 关都可玩，杂兵更密：城郊公路、废弃立交、断桥防线（铁甲冲锋巨尸）、夜间高速（飞尸与自爆）、化工园区（冰火抗性）、末日收费站（突变巨兽）。星级结算会写明首通金币，局外军械库和关卡解锁写入本地存档。规则以 `docs/design/` 为准（手感补丁见 `feel-tuning-v0.3.1.md`），美术规范见 `docs/art/web-defense-art-spec.md`，测试计划见 `docs/qa/web-m1-test-plan.md`。
 
-自动化调试：地址后加 `?speed=4` 可把游戏时钟加速到 4 倍（1–8）。
+自动化调试：地址后加 `?speed=4` 可把游戏时钟加速到 4 倍（1–8），`?grant=armored_car,fuel_bomb` 会在开局学会这些技能。
 
 ## 环境
 

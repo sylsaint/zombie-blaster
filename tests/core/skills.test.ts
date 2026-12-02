@@ -289,7 +289,7 @@ describe('AC-SK-04 · skill cap and the registry', () => {
     const data = gameData();
     expect(data.combat.maxActiveSkills).toBe(4);
     const ids = (skills: string[]) => eligibleCards(data, build({ skills })).map((w) => w.card.id);
-    expect(ids([]).filter((c) => c.startsWith('skill:'))).toHaveLength(3);
+    expect(ids([]).filter((c) => c.startsWith('skill:'))).toHaveLength(6);
     const capped = eligibleCards(withCombat({ maxActiveSkills: 2 }), build({ skills: ['thermobaric', 'emp'] })).map((w) => w.card.id);
     expect(capped.filter((c) => c.startsWith('skill:'))).toEqual([]);
     expect(capped.some((c) => c.startsWith('upgrade:'))).toBe(true);
@@ -308,10 +308,10 @@ describe('AC-SK-04 · skill cap and the registry', () => {
 
   it('every skill in skills.json has an implementation and vice versa', () => {
     expect(Object.keys(SKILL_IMPLS).sort()).toEqual([...gameData().skills.keys()].sort());
-    expect(() => skillImpl('armored_car')).toThrow();
+    expect(() => skillImpl('not_a_skill')).toThrow();
   });
 
-  it('a new skill is one registry entry plus one JSON row (PR2 drop-in)', () => {
+  it('a new skill is one registry entry plus one JSON row', () => {
     const fake: SkillImpl = {
       params: ['damage_multiplier'],
       upgrades: { nitro: ['speed_bonus'] },
@@ -321,8 +321,8 @@ describe('AC-SK-04 · skill cap and the registry', () => {
     const rows = [
       ...(rawData().skills as unknown[]),
       {
-        id: 'armored_car',
-        name: '装甲车',
+        id: 'rail_gun',
+        name: '试验炮',
         element: 'physical',
         cooldown: 8,
         blurb: '',
@@ -330,15 +330,39 @@ describe('AC-SK-04 · skill cap and the registry', () => {
         upgrades: [{ id: 'nitro', name: '', blurb: '', params: { speed_bonus: 0.3 } }],
       },
     ];
-    const table = parseSkills(rows, 'skills.json', { ...SKILL_IMPLS, armored_car: fake });
-    expect(table.get('armored_car')?.upgrades.map((u) => u.id)).toEqual(['nitro']);
-    expect(() => parseSkills(rows, 'skills.json', SKILL_IMPLS)).toThrow(/armored_car/);
+    const table = parseSkills(rows, 'skills.json', { ...SKILL_IMPLS, rail_gun: fake });
+    expect(table.get('rail_gun')?.upgrades.map((u) => u.id)).toEqual(['nitro']);
+    expect(() => parseSkills(rows, 'skills.json', SKILL_IMPLS)).toThrow(/rail_gun/);
   });
 
   it('a skill row missing a parameter its implementation needs is rejected', () => {
     const rows = JSON.parse(JSON.stringify(rawData().skills)) as { params: Record<string, number> }[];
     delete rows[0]?.params.radius;
     expect(() => parseSkills(rows)).toThrow(/radius/);
+  });
+});
+
+describe('AC-SK-06 · gun affixes show up beside skills', () => {
+  const data = gameData();
+  const quality = ['affix:burst', 'affix:volley', 'affix:split'];
+  const guns = ['affix:burst', 'affix:volley', 'affix:power', 'affix:pierce', 'affix:split'];
+
+  it('the first offer has one gun-quality affix and one new skill', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const cards = drawOffer(new Rng(seed), data, build(), true);
+      expect(cards).toHaveLength(3);
+      expect(cards.some((c) => quality.includes(c.id))).toBe(true);
+      expect(cards.some((c) => c.kind === 'skill')).toBe(true);
+    }
+  });
+
+  it('later offers keep a gun affix until the run has three gun stacks', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const cards = drawOffer(new Rng(seed), data, build({ affixes: { burst: 1 } }), false);
+      expect(cards.some((c) => guns.includes(c.id))).toBe(true);
+    }
+    const stocked = drawOffer(new Rng(3), data, build({ affixes: { burst: 2, volley: 1 } }), false);
+    expect(stocked).toHaveLength(3);
   });
 });
 

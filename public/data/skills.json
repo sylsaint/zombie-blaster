@@ -82,5 +82,89 @@
         "params": { "cooldown_reduction": 0.25, "crit_bonus": 0.25 }
       }
     ]
+  },
+  {
+    "id": "armored_car",
+    "name": "装甲车",
+    "element": "physical",
+    "cooldown": 7.5,
+    "blurb": "重装战车沿纵向碾压整列地面僵尸（320% 枪伤），强击退并眩晕 1 秒，不命中飞尸",
+    "params": { "damage_multiplier": 3.2, "speed": 18, "width": 2.2, "knockback": 2.4, "stun": 1 },
+    "upgrades": [
+      {
+        "id": "convoy",
+        "name": "车队冲锋",
+        "blurb": "连续派出 +1 辆装甲车（最多 3 辆）",
+        "params": { "extra": 1, "gap": 0.45, "x_offset": 1.7 }
+      },
+      {
+        "id": "tar",
+        "name": "焦油火路",
+        "blurb": "车轮碾过留下 3 秒火焰路径持续灼烧",
+        "params": { "spacing": 1.5, "duration": 3, "dps_multiplier": 0.6, "tick": 0.5, "radius": 0.7 }
+      },
+      {
+        "id": "widen",
+        "name": "重型车体",
+        "blurb": "车体加宽 +40%，碾压伤害 +80%",
+        "params": { "width_bonus": 0.4, "damage_bonus": 0.8 }
+      }
+    ]
+  },
+  {
+    "id": "fuel_bomb",
+    "name": "燃油弹",
+    "element": "fire",
+    "cooldown": 6.5,
+    "blurb": "向尸群最密处抛出燃烧瓶，炸开半径 3.2 米、持续 4 秒的火海（每 0.5 秒 65% 枪伤），不命中飞尸",
+    "params": { "radius": 3.2, "duration": 4, "tick": 0.5, "dps_multiplier": 0.65, "speed": 14 },
+    "upgrades": [
+      {
+        "id": "spread",
+        "name": "火海扩张",
+        "blurb": "火海范围 +40%，持续时间 +2 秒",
+        "params": { "radius_bonus": 0.4, "duration_bonus": 2 }
+      },
+      {
+        "id": "volley",
+        "name": "连环投掷",
+        "blurb": "额外多扔 +1 枚燃烧瓶",
+        "params": { "extra": 1 }
+      },
+      {
+        "id": "vulnerable",
+        "name": "助燃易伤",
+        "blurb": "火海内敌人受到的所有伤害 +30%",
+        "params": { "vuln": 0.3 }
+      }
+    ]
+  },
+  {
+    "id": "tornado",
+    "name": "旋风加农",
+    "element": "physical",
+    "cooldown": 8.0,
+    "blurb": "龙卷风在战场中段移动 3.5 秒，把半径 3.5 米内的地面与空中僵尸往中心吸聚，每秒 110% 枪伤",
+    "params": { "radius": 3.5, "duration": 3.5, "tick": 0.5, "dps_multiplier": 1.1, "pull": 5.5, "speed": 2.4 },
+    "upgrades": [
+      {
+        "id": "gust",
+        "name": "狂风眼",
+        "blurb": "吸附范围 +40%，持续 +1.5 秒",
+        "params": { "radius_bonus": 0.4, "duration_bonus": 1.5 }
+      },
+      {
+        "id": "inferno",
+        "name": "烈焰风暴",
+        "blurb": "穿过火海或温压火圈时化为火龙卷，伤害翻倍",
+        "params": { "damage_multiplier": 2 }
+      },
+      {
+        "id": "twin",
+        "name": "双旋风",
+        "blurb": "双旋风同时生成",
+        "params": { "extra": 1 }
+      }
+    ]
   }
 ]

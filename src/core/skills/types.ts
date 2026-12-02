@@ -40,11 +40,17 @@ export interface DamageOptions {
   slow?: { amount: number; time: number };
   /** Seconds of freeze (halved on elites, ignored by freeze-immune enemies). */
   freeze?: number;
+  /** Physical gun bullet: armored fats apply their bullet resist (enemies.md). */
+  bullet?: boolean;
 }
 
 export type ProjectileInit = Partial<Projectile> & Pick<Projectile, 'kind' | 'element' | 'x' | 'z' | 'vx' | 'vz' | 'range' | 'radius' | 'damage'>;
 
-export type ZoneInit = Omit<Zone, 'id' | 't' | 'tickT'>;
+export type ZoneInit = Omit<Zone, 'id' | 't' | 'tickT' | 'groundOnly' | 'vuln' | 'pull' | 'vx' | 'vz' | 'flameStorm' | 'flaming'> &
+  Partial<Pick<Zone, 'groundOnly' | 'vuln' | 'pull' | 'vx' | 'vz' | 'flameStorm' | 'flaming'>> & {
+    /** Seconds before the first damage tick. Defaults to 0 (tick immediately). */
+    tickDelay?: number;
+  };
 
 /**
  * Everything a skill may do to the battlefield. The run implements it; skills never touch the
@@ -60,10 +66,12 @@ export interface SkillHost {
   nearestEnemy(): Enemy | null;
   /** Alive enemy with the most neighbours within `radius` (ties go to the nearer one). */
   densestEnemy(radius: number): Enemy | null;
+  /** Same as `densestEnemy`, ignoring airborne enemies. */
+  densestGround(radius: number): Enemy | null;
   enemyById(id: number): Enemy | null;
   launch(init: ProjectileInit): Projectile;
   damage(e: Enemy, amount: number, element: Element, opts?: DamageOptions): void;
-  explode(x: number, z: number, radius: number, damage: number, element: Element, opts?: DamageOptions & { big?: boolean }): void;
+  explode(x: number, z: number, radius: number, damage: number, element: Element, opts?: DamageOptions & { big?: boolean; groundOnly?: boolean }): void;
   /** Lightning that jumps from `from` to up to `count` further enemies within `range` of each other. */
   chain(from: Enemy, count: number, range: number, damage: number, element: Element, opts?: DamageOptions): Enemy[];
   addZone(zone: ZoneInit): void;

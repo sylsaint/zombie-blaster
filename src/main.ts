@@ -1,5 +1,6 @@
 import './style.css';
-import { AudioEngine, comboRate } from './audio/audio-engine';
+import { AudioEngine, BGM_RAGE_RATE, comboRate } from './audio/audio-engine';
+import { CRIT_TRAUMA, EMP_TRAUMA, HIT_TRAUMA, KILL_TRAUMA } from './core/sim';
 import type { GameData } from './core/data';
 import { Game, MAX_STEP } from './core/game';
 import type { RunEvent } from './core/sim';
@@ -11,6 +12,7 @@ import { createRenderer } from './render/renderer';
 import { SaveStore } from './storage/save-store';
 import { AimInput } from './ui/aim-input';
 import { Overlay, type FloatKind, type SkillSlot } from './ui/overlay';
+import type { SfxId } from './audio/sfx-manifest';
 
 function requireElement<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -31,6 +33,18 @@ const SPEED = (() => {
   const raw = Number(new URLSearchParams(window.location.search).get('speed'));
   return Number.isFinite(raw) && raw >= 1 ? Math.min(raw, 8) : 1;
 })();
+/** `?grant=armored_car,fuel_bomb` learns those skills at 0 s. Automation aid, same idea as `?speed`. */
+const GRANTS = (new URLSearchParams(window.location.search).get('grant') ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id.length > 0);
+/**
+ * `?drill=iron` or `?drill=mutant` drops that boss under its rage threshold when it appears,
+ * and keeps it alive until the charge stun (iron) so the e2e can see the telegraph.
+ */
+const DRILL = new URLSearchParams(window.location.search).get('drill');
+/** `?hold=bolt` freezes the sim once a sky bolt is in its bright strike window, so a screenshot can catch the pillar. */
+const HOLD = new URLSearchParams(window.location.search).get('hold');
 
 const store = new SaveStore();
 const audio = new AudioEngine(BASE);
@@ -147,6 +161,37 @@ function measureXpTarget(): void {
   }
 }
 
+/** Short Android Chrome tap. Skipped when shake is off, and on every other browser. */
+function buzz(ms: number): void {
+  if (!view?.shake.enabled) {
+    return;
+  }
+  const ua = navigator.userAgent;
+  if (!/Android/i.test(ua) || !/Chrome|Chromium/i.test(ua)) {
+    return;
+  }
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // Vibration is optional and may throw if the document is hidden.
+  }
+}
+
+function skillCue(id: string): SfxId {
+  switch (id) {
+    case 'thermobaric':
+      return 'rocket';
+    case 'dry_ice':
+      return 'iceCrack';
+    case 'armored_car':
+      return 'bossSlam';
+    case 'fuel_bomb':
+      return 'explosionL';
+    default:
+      return 'warning';
+  }
+}
+
 function onRunEvent(e: RunEvent): void {
   switch (e.type) {
     case 'fire':
@@ -156,11 +201,17 @@ function onRunEvent(e: RunEvent): void {
     case 'hit': {
       const p = stagePoint(e.x, e.elite ? 3.6 : 1.9, e.z);
       fx.numbers.spawn(String(Math.round(e.amount)), p.x, p.y, numberStyle(e.element, e.crit));
-      view?.burst(e.crit ? 'crit' : 'hit', e.x, 1.0, e.z);
-      audio.play('hit');
+      view?.burst('hit', e.x, 1.0, e.z, 6);
       if (e.crit) {
+        view?.burst('crit', e.x, 1.15, e.z, 4);
+        view?.addTrauma(CRIT_TRAUMA);
         audio.play('hitMetal');
+        buzz(20);
+      } else {
+        view?.addHitTrauma(HIT_TRAUMA);
+        buzz(12);
       }
+      audio.play('hit');
       break;
     }
     case 'kill': {
@@ -171,30 +222,35 @@ function onRunEvent(e: RunEvent): void {
         fx.orbs.spawn(p.x + i * 6, p.y);
       }
       if (e.elite) {
-        view?.burst('gold', e.x, 1.4, e.z);
-        view?.addTrauma(0.5);
+        view?.burst('gold', e.x, 1.4, e.z, 16);
+        view?.addTrauma(0.45);
         audio.play('explosionL');
         banner('精英击杀！', 'info', 0.36);
+      } else {
+        view?.addTrauma(KILL_TRAUMA);
+        view?.burst('crit', e.x, 0.9, e.z, 6);
+        buzz(28);
       }
       break;
     }
     case 'explosion':
       if (e.big) {
-        view?.burst('explosion', e.x, 0.6, e.z);
-        view?.addTrauma(e.radius > 3.5 ? 0.3 : 0.2);
-        audio.play(e.radius > 3.5 ? 'explosionL' : 'explosionM');
+        view?.burst('explosion', e.x, 0.6, e.z, e.element === 'fire' ? 16 : 12);
+        view?.addTrauma(e.element === 'fire' ? 0.32 : e.radius > 3.5 ? 0.3 : 0.25);
+        audio.play(e.element === 'fire' ? 'thermobaric' : e.radius > 3.5 ? 'explosionL' : 'explosionM');
       } else {
         view?.burst('explosion', e.x, 0.6, e.z, 4);
         audio.play('explosionS', { volume: 0.6 });
       }
       break;
     case 'chain':
-      audio.play('warning');
-      audio.play('explosionS', { volume: 0.7 });
+      audio.play('lightning', { rate: 1.15, volume: 0.55 });
+      view?.addTrauma(0.12);
       break;
     case 'bolt':
-      view?.burst('electric', e.x, 0.6, e.z);
-      view?.addTrauma(0.08);
+      view?.burst('electric', e.x, 1.2, e.z, 8);
+      view?.addTrauma(EMP_TRAUMA);
+      audio.play('lightning');
       break;
     case 'freeze':
       view?.burst('ice', e.x, 0.9, e.z);
@@ -237,7 +293,49 @@ function onRunEvent(e: RunEvent): void {
       break;
     case 'skill':
       overlay.castSkill(e.id);
-      audio.play(e.id === 'thermobaric' ? 'rocket' : e.id === 'dry_ice' ? 'iceCrack' : 'warning', e.id === 'dry_ice' ? { rate: 1.2, exact: true } : {});
+      if (e.id === 'dry_ice') {
+        audio.play('iceShatter');
+      } else if (e.id === 'armored_car') {
+        audio.play('bossSlam');
+        view?.addTrauma(0.32);
+      } else if (e.id === 'fuel_bomb') {
+        view?.addTrauma(0.38);
+      } else if (e.id === 'tornado') {
+        audio.play('warning');
+        view?.addTrauma(0.28);
+      } else if (e.id !== 'thermobaric' && e.id !== 'emp') {
+        audio.play(skillCue(e.id));
+      }
+      break;
+    case 'bossSpawn':
+      audio.play('bossRoar');
+      banner(e.name, 'bad', 0.4);
+      break;
+    case 'bossPhase':
+      audio.setBgmRate(e.rage ? BGM_RAGE_RATE : 1);
+      if (e.rage) {
+        banner('狂暴！', 'bad', 0.36);
+        audio.play('bossWarning');
+      }
+      break;
+    case 'bossWindup':
+      audio.play(e.kind === 'charge' ? 'bossCharge' : 'bossWarning', { volume: 0.85 });
+      break;
+    case 'bossInterrupt':
+      audio.play('bossStun');
+      banner('冲锋打断！', 'good', 0.4);
+      break;
+    case 'bossStun':
+      audio.play('bossStun');
+      view?.addTrauma(0.28);
+      banner('眩晕破绽！', 'good', 0.4);
+      break;
+    case 'bossKill':
+      audio.setBgmRate(1);
+      audio.play('explosionL');
+      view?.addTrauma(0.45);
+      view?.burst('gold', 0, 2, -8, 18);
+      banner('Boss 击破！', 'good', 0.5);
       break;
     case 'repair':
       banner(`城墙 +${Math.round(e.amount)}`, 'good', 0.6);
@@ -277,6 +375,9 @@ function bindGame(g: Game): void {
           refreshMenu();
         } else if (event.to === 'result') {
           audio.stopBgm();
+          audio.setBgmRate(1);
+          fx.clear();
+          view?.clearTransient();
         }
         break;
       case 'run':
@@ -320,6 +421,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
 let last = performance.now();
+let drilled = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     game?.pause();
@@ -367,6 +469,10 @@ function skillSlots(g: Game): SkillSlot[] {
 
 const bars: HpBar[] = [];
 
+function holdReleased(): boolean {
+  return (window as Window & { __ZB_RELEASE_HOLD__?: boolean }).__ZB_RELEASE_HOLD__ === true;
+}
+
 function frame(now: number): void {
   const real = Math.min(Math.max((now - last) / 1000, 0), 0.25);
   last = now;
@@ -376,11 +482,30 @@ function frame(now: number): void {
     return;
   }
   const scale = g.timeScale;
-  let remaining = real * SPEED;
-  while (remaining > 1e-6) {
-    const step = Math.min(remaining, MAX_STEP);
-    g.update(step);
-    remaining -= step;
+  const strike = HOLD === 'bolt' && !holdReleased() && g.run.bolts.some((bolt) => bolt.t >= 0.18 && bolt.t <= 0.28);
+  if (!strike) {
+    let remaining = real * SPEED;
+    // Creep while a bolt is charging so a long frame cannot skip the bright strike.
+    if (HOLD === 'bolt' && !holdReleased() && g.run.bolts.some((bolt) => bolt.t < 0.18)) {
+      remaining = Math.min(remaining, 0.02);
+    }
+    while (remaining > 1e-6) {
+      const step = Math.min(remaining, MAX_STEP);
+      g.update(step);
+      remaining -= step;
+    }
+  }
+  if (DRILL === 'iron' || DRILL === 'mutant') {
+    const boss = g.run.boss();
+    if (boss && boss.spec.boss === DRILL) {
+      const gate = DRILL === 'iron' ? 0.49 : 0.64;
+      if (!drilled) {
+        boss.hp = Math.min(boss.hp, boss.maxHp * gate);
+        drilled = true;
+      } else if (boss.bossPhase >= 2 && boss.vulnerableT <= 0 && boss.hp < boss.maxHp * 0.4) {
+        boss.hp = boss.maxHp * 0.4;
+      }
+    }
   }
   const run = g.run;
   const inRun = g.screen !== 'menu';
@@ -391,6 +516,7 @@ function frame(now: number): void {
       wave: run.wavesStarted,
       waveCount: run.waveCount,
       xpLevel: run.levelUps + 1,
+      gunLevel: run.gunLevel,
       xpRatio: run.xp / run.xpToNext,
       progress: run.progress,
       elite: elite ? elite.hp / elite.maxHp : null,
@@ -443,6 +569,7 @@ exposeDebug(() => {
     xp: run?.xp ?? 0,
     xpToNext: run?.xpToNext ?? 0,
     levelUps: run?.levelUps ?? 0,
+    gunLevel: run?.gunLevel ?? 0,
     upgradesOffered: g?.upgradesOffered ?? 0,
     offer: g?.offer?.cards.map((c) => c.id) ?? [],
     offerSource: g?.offer?.source ?? null,
@@ -472,6 +599,17 @@ exposeDebug(() => {
     glbLoaded: view?.glbLoaded ?? false,
     wallGlbLoaded: view?.wallGlbLoaded ?? false,
     dataReady: game !== null,
+    bossPhase: run?.boss()?.bossPhase ?? 0,
+    bossWindup: run?.boss()?.windup ? Math.max(0, (run.boss()?.windup?.duration ?? 0) - (run.boss()?.windup?.t ?? 0)) : 0,
+    bossWindupKind: run?.boss()?.windup?.kind ?? '',
+    bossVulnerable: (run?.boss()?.vulnerableT ?? 0) > 0,
+    bossRage: (run?.boss()?.bossPhase ?? 0) >= 2,
+    airAlive: run?.enemies.filter((e) => e.state === 'alive' && e.spec.category === 'air').length ?? 0,
+    bombersAlive: run?.enemies.filter((e) => e.state === 'alive' && e.spec.role === 'bomber').length ?? 0,
+    rams: run?.projectiles.filter((p) => p.alive && p.kind === 'ram').length ?? 0,
+    bolts: run?.bolts.length ?? 0,
+    boltAge: run && run.bolts.length > 0 ? run.bolts.reduce((max, bolt) => Math.max(max, bolt.t), 0) : -1,
+    zones: run?.zones.length ?? 0,
   };
 });
 
@@ -483,7 +621,7 @@ async function boot(): Promise<void> {
     overlay.showWebGLFallback();
     return;
   }
-  const g = new Game(data, { save: initialSave, seed: Math.floor(Math.random() * 2 ** 31) });
+  const g = new Game(data, { save: initialSave, seed: Math.floor(Math.random() * 2 ** 31), grants: GRANTS });
   bindGame(g);
   overlay.buildLevels(data.chapter);
   game = g;

@@ -11,18 +11,23 @@ import {
   Line,
   LineDashedMaterial,
   Mesh,
+  MeshLambertMaterial,
   MeshBasicMaterial,
+  NormalBlending,
   PlaneGeometry,
   RingGeometry,
   Vector3,
   type Object3D,
+  type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Run } from '../core/sim';
+import { EMP_CHARGE, type Run } from '../core/sim';
 import type { Projectile } from '../core/entities';
+import { paletteMaterial } from './assets';
 import { Batch, glowMaterial } from './batch';
 import { BULLET_COLORS, PALETTE } from './palette';
 import type { ParticlePool } from './particles';
+import { skyBoltSpans, strikeRing, BLOOM_LIFE, type BoltSpan } from './sky-bolt';
 
 /** Art spec §3.2: the shockwave ring grows from 1 m to 18 m in 0.35 s, then fades. */
 export const SHOCKWAVE_GROW = 0.35;
@@ -81,7 +86,18 @@ export class EffectsView {
   private readonly discs: Batch;
   private readonly bolts: Batch;
   private readonly arcs: Batch;
+  private readonly boltSilhouette: Batch;
+  private readonly silhouetteMat: MeshBasicMaterial;
+  private readonly strikeCyan: Mesh;
+  private readonly strikeCyanMat: MeshBasicMaterial;
+  private readonly strikeDark: Mesh;
+  private readonly strikeDarkMat: MeshBasicMaterial;
   private readonly acid: Batch;
+  private readonly cars: Batch;
+  private readonly molotovs: Batch;
+  private readonly flames: Batch;
+  private readonly tornados: Batch;
+  private readonly lanes: Batch;
   private readonly shockwave: Mesh;
   private readonly shockwaveMat: MeshBasicMaterial;
   private readonly reticleRing: Mesh;
@@ -94,10 +110,10 @@ export class EffectsView {
   private emberAcc = 0;
 
   constructor(private readonly particles: ParticlePool) {
-    this.bullets = new Batch(new BoxGeometry(0.16, 0.16, 1.4), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 720);
-    this.fireShells = new Batch(new IcosahedronGeometry(0.55, 1), glowMaterial(0.9), 24);
-    this.fireCores = new Batch(new IcosahedronGeometry(0.3, 1), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 24);
-    this.icicles = new Batch(new ConeGeometry(0.35, 1.8, 5).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 64);
+    this.bullets = new Batch(new BoxGeometry(0.28, 0.28, 2), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 960);
+    this.fireShells = new Batch(new IcosahedronGeometry(0.85, 1), glowMaterial(0.9), 24);
+    this.fireCores = new Batch(new IcosahedronGeometry(0.42, 1), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 24);
+    this.icicles = new Batch(new ConeGeometry(0.55, 2.6, 5).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 64);
     const muzzleMat = glowMaterial(1);
     muzzleMat.side = DoubleSide;
     this.muzzles = new Batch(muzzleStar(), muzzleMat, 8);
@@ -106,7 +122,48 @@ export class EffectsView {
     this.discs = new Batch(new CircleGeometry(1, 32).rotateX(-Math.PI / 2), glowMaterial(0.5), 24);
     this.bolts = new Batch(new CylinderGeometry(0.18, 0.35, 14, 6).translate(0, 7, 0), glowMaterial(1), 16);
     this.arcs = new Batch(new BoxGeometry(1, 1, 1), glowMaterial(1), 240);
+    this.silhouetteMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1,
+      blending: NormalBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.boltSilhouette = new Batch(new BoxGeometry(1, 1, 1), this.silhouetteMat, 24);
+    this.boltSilhouette.mesh.renderOrder = -1;
+    this.strikeDarkMat = new MeshBasicMaterial({
+      color: 0x1a1a1f,
+      transparent: true,
+      opacity: 0.7,
+      blending: NormalBlending,
+      depthWrite: false,
+      fog: false,
+      side: DoubleSide,
+    });
+    this.strikeCyanMat = new MeshBasicMaterial({
+      color: 0xb8f2ff,
+      transparent: true,
+      opacity: 0.9,
+      blending: NormalBlending,
+      depthWrite: false,
+      fog: false,
+      side: DoubleSide,
+    });
+    this.strikeDark = new Mesh(new RingGeometry(0.07, 0.46, 40).rotateX(-Math.PI / 2), this.strikeDarkMat);
+    this.strikeCyan = new Mesh(new RingGeometry(0.15, 0.4, 40).rotateX(-Math.PI / 2), this.strikeCyanMat);
+    for (const ring of [this.strikeDark, this.strikeCyan]) {
+      ring.visible = false;
+      ring.frustumCulled = false;
+    }
+    this.strikeDark.renderOrder = 2;
+    this.strikeCyan.renderOrder = 3;
     this.acid = new Batch(new IcosahedronGeometry(0.24, 0), new MeshBasicMaterial({ color: 0xffffff }), 40);
+    this.cars = new Batch(new BoxGeometry(2.16, 1.05, 3.38), new MeshLambertMaterial({ color: 0x2f6fd0, flatShading: true }), 4);
+    this.molotovs = new Batch(new CylinderGeometry(0.12, 0.14, 0.42, 6), glowMaterial(0.9), 8);
+    this.flames = new Batch(new ConeGeometry(0.28, 0.9, 5).translate(0, 0.45, 0), glowMaterial(0.85), 160);
+    this.tornados = new Batch(new ConeGeometry(1, 1.6, 7).translate(0, 0.8, 0), glowMaterial(0.55), 12);
+    this.lanes = new Batch(new BoxGeometry(0.45, 0.05, 1), glowMaterial(0.8), 4);
 
     this.shockwaveMat = glowMaterial(0.85);
     this.shockwaveMat.color.setHex(PALETTE.cyan);
@@ -142,8 +199,16 @@ export class EffectsView {
       this.fireCores.mesh,
       this.icicles.mesh,
       this.acid.mesh,
+      this.molotovs.mesh,
+      this.flames.mesh,
+      this.tornados.mesh,
+      this.lanes.mesh,
+      this.cars.mesh,
       this.flashes.mesh,
       this.bolts.mesh,
+      this.boltSilhouette.mesh,
+      this.strikeDark,
+      this.strikeCyan,
       this.arcs.mesh,
       this.muzzles.mesh,
       this.shockwave,
@@ -155,7 +220,10 @@ export class EffectsView {
 
   /** `run` null hides everything (menu). `muzzle` is the hero's rifle tip in world space. */
   update(run: Run | null, muzzle: Vector3, time: number, dt: number): void {
-    for (const b of [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.arcs, this.acid]) {
+    this.strikeDark.visible = false;
+    this.strikeCyan.visible = false;
+    const batches = [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.boltSilhouette, this.arcs, this.acid, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
+    for (const b of batches) {
       b.begin();
     }
     if (run) {
@@ -163,14 +231,24 @@ export class EffectsView {
       this.blasts(run, time);
       this.lightning(run);
       this.acidBalls(run);
+      this.telegraphs(run, time);
+      const gun = run.gunLevel;
+      const muzzleScale = gun >= 5 ? 1.42 : gun >= 1 ? 1.21 : 1;
+      const muzzleLife = gun >= 5 ? 0.1 : gun >= 1 ? 0.09 : 0.08;
       for (const m of run.muzzles) {
-        const fade = 1 - m.t / 0.045;
+        const fade = 1 - m.t / muzzleLife;
         this.c.setHex(PALETTE.muzzle).multiplyScalar(Math.max(0.3, fade));
-        const s = 0.9 + ((m.angle * 1000) % 1) * 0.4;
+        const s = 0.95 * muzzleScale * (0.9 + ((m.angle * 1000) % 1) * 0.25);
         this.muzzles.push(muzzle.x, muzzle.y, muzzle.z, -run.aimAngle, 0, (m.angle * 977) % Math.PI, s, s, s, this.c);
+        if (m.t < 0.04) {
+          this.c.setHex(0xffffff).multiplyScalar(0.7 * (1 - m.t / 0.04));
+          const bloom = (gun >= 3 ? 0.7 : 0.55) * muzzleScale;
+          this.muzzles.push(muzzle.x, muzzle.y, muzzle.z, -run.aimAngle, 0, 0, bloom, bloom, bloom, this.c);
+        }
       }
+      this.impacts(run);
     }
-    for (const b of [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.arcs, this.acid]) {
+    for (const b of batches) {
       b.end();
     }
     this.updateShockwave(run);
@@ -193,8 +271,12 @@ export class EffectsView {
         case 'shard': {
           const blast = p.gun?.blast ?? false;
           this.c.setHex(p.kind === 'shard' ? PALETTE.shard : blast ? PALETTE.blastRound : BULLET_COLORS[p.element]);
-          const s = p.kind === 'shard' ? 0.75 : 1;
-          this.bullets.push(p.x, BULLET_Y, p.z, yaw, 0, 0, s, s, s, this.c);
+          const gun = run.gunLevel;
+          const thick = p.kind === 'shard' ? 0.75 : gun >= 5 ? 1.43 : gun >= 1 ? 1.21 : 1;
+          this.bullets.push(p.x, BULLET_Y, p.z, yaw, 0, 0, thick, thick, p.kind === 'shard' ? 0.7 : 1, this.c);
+          const speed = Math.hypot(p.vx, p.vz) || 1;
+          this.c.multiplyScalar(0.4);
+          this.bullets.push(p.x - (p.vx / speed) * 0.9, BULLET_Y, p.z - (p.vz / speed) * 0.9, yaw, 0, 0, thick * 0.65, thick * 0.65, 0.4, this.c);
           break;
         }
         case 'fireball':
@@ -217,7 +299,44 @@ export class EffectsView {
           this.icicles.push(p.x, BULLET_Y, p.z, yaw, 0, p.traveled * 2, s, s, s, this.c);
           break;
         }
+        case 'ram': {
+          if (p.delay > 0) {
+            break;
+          }
+          this.c.setHex(0xffffff);
+          this.cars.push(p.x, 0.55, p.z, yaw, 0, 0, 1, 1, 1, this.c);
+          if (emit) {
+            this.particles.burst('crit', p.x, 0.7, p.z + 1.2, 2);
+          }
+          break;
+        }
+        case 'molotov': {
+          const k = Math.min(1, p.traveled / Math.max(0.4, p.range));
+          const y = 0.5 + Math.sin(k * Math.PI) * 2.6;
+          this.c.setHex(PALETTE.fireShell);
+          this.molotovs.push(p.x, y, p.z, p.traveled * 6, p.traveled * 4, 0, 1, 1, 1, this.c);
+          if (emit) {
+            this.particles.burst('ember', p.x, y, p.z);
+          }
+          break;
+        }
       }
+    }
+  }
+
+  /** Swaps the box placeholder for prop_armored_car.glb. A missing file keeps the box and warns once. */
+  async loadCar(cache: { get(path: string): Promise<BufferGeometry> }, palette: Texture | null): Promise<boolean> {
+    try {
+      const geo = await cache.get('assets/models/prop_armored_car.glb');
+      const mesh = this.cars.mesh;
+      mesh.geometry.dispose();
+      (mesh.material as MeshLambertMaterial).dispose();
+      mesh.geometry = geo;
+      mesh.material = paletteMaterial(palette, 0x2f6fd0);
+      return true;
+    } catch (err) {
+      console.warn('[zombie-blaster] armored car GLB unavailable, using fallback geometry:', err);
+      return false;
     }
   }
 
@@ -241,12 +360,28 @@ export class EffectsView {
     }
     for (const z of run.zones) {
       const fade = Math.min(1, (z.duration - z.t) / 0.3, z.t / 0.15);
-      if (z.kind === 'fire') {
+      if (z.kind === 'tornado') {
+        const spin = z.flaming ? PALETTE.fireShell : 0x5cc6c0;
+        this.c.setHex(spin).multiplyScalar(fade);
+        this.rings.push(z.x, 0.06, z.z, time * 3, 0, 0, z.radius, 1, z.radius, this.c);
+        for (let layer = 0; layer < 3; layer++) {
+          const s = z.radius * (0.42 + layer * 0.16);
+          this.c.setHex(spin).multiplyScalar(0.55 + layer * 0.15);
+          this.tornados.push(z.x, 0.15 + layer * 1.05, z.z, time * (3.2 + layer) * (layer % 2 ? -1 : 1), 0, 0, s, 1.15 - layer * 0.12, s, this.c);
+        }
+      } else if (z.kind === 'fire') {
         const pulse = 0.75 + 0.25 * Math.sin(time * 9 + z.id);
         this.c.setHex(PALETTE.fireShell).multiplyScalar(fade * pulse);
         this.rings.push(z.x, 0.07, z.z, 0, 0, 0, z.radius, 1, z.radius, this.c);
         this.c2.setHex(PALETTE.fireGold).multiplyScalar(0.35 * fade * pulse);
         this.discs.push(z.x, 0.05, z.z, 0, 0, 0, z.radius, 1, z.radius, this.c2);
+        const cones = Math.min(12, Math.max(6, Math.round(z.radius * 2)));
+        for (let i = 0; i < cones; i++) {
+          const a = time * 1.4 + (i / cones) * Math.PI * 2;
+          const bob = 0.45 + Math.abs(Math.sin(time * 7 + i)) * 0.9;
+          this.c.setHex(i % 2 ? PALETTE.fireGold : PALETTE.fireShell).multiplyScalar(fade);
+          this.flames.push(z.x + Math.cos(a) * z.radius * 0.62, 0, z.z + Math.sin(a) * z.radius * 0.62, 0, a, 0, 0.7, bob, 0.7, this.c);
+        }
       } else {
         const flicker = Math.sin(time * 37 + z.id) > -0.3 ? 1 : 0.35;
         this.c.setHex(PALETTE.arcCore).multiplyScalar(fade * flicker);
@@ -259,16 +394,40 @@ export class EffectsView {
     }
   }
 
+  private impacts(run: Run): void {
+    for (const hit of run.impacts) {
+      const k = 1 - hit.t / 0.07;
+      this.c.setHex(0xfff9b0).multiplyScalar(Math.max(0, k));
+      this.flashes.push(hit.x, 1.05, hit.z, 0, 0, hit.t * 8, 0.5, 0.5, 0.5, this.c);
+    }
+  }
+
   private lightning(run: Run): void {
     for (const b of run.bolts) {
-      const k = 1 - b.t / 0.12;
-      this.c.setHex(PALETTE.arcCore).multiplyScalar(k);
-      this.bolts.push(b.x, 0, b.z, 0, 0, 0, 1, 1, 1, this.c);
-      this.c2.setHex(PALETTE.arcEdge).multiplyScalar(k * 0.8);
-      this.rings.push(b.x, 0.08, b.z, 0, 0, 0, 1.2, 1, 1.2, this.c2);
+      if (b.t < EMP_CHARGE) {
+        const k = b.t / EMP_CHARGE;
+        const s = 0.35 + k * 0.75;
+        this.c.setHex(0xffffff).multiplyScalar(0.9);
+        this.flashes.push(b.x, 14, b.z, 0, 0, 0, s, s * 0.35, s, this.c);
+        this.c.setHex(PALETTE.arcEdge).multiplyScalar(0.45);
+        this.flashes.push(b.x, 14, b.z, 0, 0, 0, s * 1.6, s * 0.4, s * 1.6, this.c);
+        this.boltSegment(b.x, 14, b.z, b.x, 1.2, b.z, 0.08, PALETTE.arcCore, 0.35);
+      } else {
+        const age = b.t - EMP_CHARGE;
+        this.paintSkyBolt(b.x, b.z, age);
+        this.paintStrikeRing(b.x, b.z, age);
+        if (age < BLOOM_LIFE) {
+          const k = age / BLOOM_LIFE;
+          this.c.setHex(0xffffff).lerp(this.c2.setHex(PALETTE.arcCore), k);
+          this.flashes.push(b.x, 1.1, b.z, 0, 0, 0, 1.4, 0.7, 1.4, this.c);
+        }
+      }
     }
     for (const arc of run.arcs) {
-      const k = Math.max(0, 1 - arc.t / 0.14);
+      if (arc.t < arc.delay) {
+        continue;
+      }
+      const k = Math.max(0, 1 - (arc.t - arc.delay) / 0.14);
       for (let i = 0; i + 3 < arc.points.length; i += 2) {
         const x0 = arc.points[i] ?? 0;
         const z0 = arc.points[i + 1] ?? 0;
@@ -277,6 +436,65 @@ export class EffectsView {
         this.jagged(x0, z0, x1, z1, k);
       }
     }
+  }
+
+  /** Jagged pillar from Y=20. The dark silhouette is what stays readable against the daytime sky. */
+  private paintSkyBolt(x: number, z: number, age: number): void {
+    const spans = skyBoltSpans(x, z, x * 13 + z * 7, age);
+    const silhouette = spans.find((span) => !span.additive);
+    this.silhouetteMat.opacity = silhouette?.opacity ?? 1;
+    for (const span of spans) {
+      this.paintSpan(span);
+    }
+  }
+
+  private paintSpan(span: BoltSpan): void {
+    const dx = span.x1 - span.x0;
+    const dy = span.y1 - span.y0;
+    const dz = span.z1 - span.z0;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(dy, Math.hypot(dx, dz));
+    const batch = span.additive ? this.arcs : this.boltSilhouette;
+    if (span.additive) {
+      this.c.setHex(span.color).multiplyScalar(span.opacity);
+    } else {
+      this.c.setHex(span.color);
+    }
+    batch.push((span.x0 + span.x1) / 2, (span.y0 + span.y1) / 2, (span.z0 + span.z1) / 2, yaw, pitch, 0, span.thick, span.thick, len, this.c);
+  }
+
+  private paintStrikeRing(x: number, z: number, age: number): void {
+    const ring = strikeRing(age);
+    if (!ring || ring.opacity <= 0.02) {
+      return;
+    }
+    this.replaceRing(this.strikeDark, Math.max(0.02, ring.inner - 0.08), ring.outer + 0.08);
+    this.replaceRing(this.strikeCyan, ring.inner, ring.outer);
+    this.strikeDark.position.set(x, 0.07, z);
+    this.strikeCyan.position.set(x, 0.09, z);
+    this.strikeDarkMat.opacity = 0.72 * (ring.opacity / 0.9);
+    this.strikeCyanMat.color.setHex(ring.color);
+    this.strikeCyanMat.opacity = ring.opacity;
+    this.strikeDark.visible = true;
+    this.strikeCyan.visible = true;
+  }
+
+  private replaceRing(mesh: Mesh, inner: number, outer: number): void {
+    const prev = mesh.geometry;
+    mesh.geometry = new RingGeometry(inner, Math.max(inner + 0.05, outer), 40).rotateX(-Math.PI / 2);
+    prev.dispose();
+  }
+
+  private boltSegment(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, thick: number, color: number, fade: number): void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(dy, Math.hypot(dx, dz));
+    this.c.setHex(color).multiplyScalar(fade);
+    this.arcs.push((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, yaw, pitch, 0, thick, thick, len, this.c);
   }
 
   private jagged(x0: number, z0: number, x1: number, z1: number, k: number): void {
@@ -319,6 +537,23 @@ export class EffectsView {
       }
       const prog = Math.min(Math.max((a.z - SPITTER_STOP_Z) / (-0.6 - SPITTER_STOP_Z), 0), 1);
       this.acid.push(a.x, 1.0 + Math.sin(prog * Math.PI) * 1.6, a.z, prog * 8, prog * 5, 0, 1, 1, 1, this.c);
+    }
+  }
+
+  private telegraphs(run: Run, time: number): void {
+    this.c.setHex(0xff3b30);
+    for (const tel of run.telegraphs) {
+      const k = 0.55 + 0.45 * Math.sin(time * 10);
+      this.c.setHex(0xff3b30).multiplyScalar(k);
+      if (tel.kind === 'lane') {
+        const len = Math.max(1, Math.abs(tel.z - run.combat.wall.meleeStopZ) + Math.abs((run.boss()?.z ?? tel.z) - run.combat.wall.meleeStopZ));
+        const mid = ((run.boss()?.z ?? -7) + run.combat.wall.meleeStopZ) / 2;
+        this.lanes.push(tel.x, 0.07, mid, 0, 0, 0, 1, 1, len, this.c);
+      } else {
+        const r = 1.15 + 0.15 * Math.sin(time * 8);
+        this.rings.push(tel.x, 0.07, tel.z, time * 2, 0, 0, r, 1, r, this.c);
+        this.discs.push(tel.x, 0.05, tel.z, 0, 0, 0, r * 0.85, 1, r * 0.85, this.c2.setHex(0xff6b6b).multiplyScalar(0.35 * k));
+      }
     }
   }
 

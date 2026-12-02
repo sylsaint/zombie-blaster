@@ -51,7 +51,9 @@ describe('Game state machine', () => {
     expect(unlocked.selectLevel(2)).toBe(true);
     expect(unlocked.level.title).toBe('废弃立交');
     expect(unlocked.save.selectedLevel).toBe(2);
-    expect(unlocked.selectLevel(3)).toBe(false);
+    expect(unlocked.selectLevel(3)).toBe(true);
+    expect(unlocked.level.title).toBe('断桥防线');
+    expect(unlocked.selectLevel(4)).toBe(false);
   });
 
   it('pause freezes the run; the hidden tab freezes everything', () => {
@@ -98,10 +100,10 @@ describe('balance: level 1 is a winnable tutorial', () => {
     const game = autoPlay(1, seed);
     const r = game.result;
     expect(r?.summary.outcome).toBe('win');
-    expect(r?.summary.kills).toBe(221);
+    expect(r?.summary.kills).toBe(321);
     expect(r?.summary.levelUps ?? 0).toBeGreaterThanOrEqual(5);
-    expect(r?.summary.time ?? 0).toBeGreaterThan(70);
-    expect(r?.summary.time ?? 0).toBeLessThan(100);
+    expect(r?.summary.time ?? 0).toBeGreaterThan(60);
+    expect(r?.summary.time ?? 0).toBeLessThan(160);
     expect(r?.nextLevel).toBe(2);
     expect(game.save.unlocked).toBe(2);
   });

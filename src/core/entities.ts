@@ -32,10 +32,44 @@ export interface Enemy {
   /** Element of the last hit, for tinting (ice/electric). */
   lastElement: Element;
   phase: number;
+  /** 1-based boss phase; 0 for everyone else. */
+  bossPhase: number;
+  /** Seconds until the next boss action. */
+  bossTimer: number;
+  /** Phase-3 mutant: seconds until the next runner wave. */
+  runnerTimer: number;
+  /** Post-charge punish window: damage taken is doubled (enemies.md §3). */
+  vulnerableT: number;
+  shield: boolean;
+  /** Charge dash in progress (after the ground telegraph). */
+  dashing: boolean;
+  windup: BossWindup | null;
+}
+
+export type BossWindupKind = 'rock' | 'charge' | 'acid' | 'slam';
+
+export interface BossWindup {
+  kind: BossWindupKind;
+  /** Seconds elapsed. */
+  t: number;
+  duration: number;
+  /** Lane the telegraph is painted on. */
+  x: number;
 }
 
 /** Visual families of projectiles; the renderer picks mesh and colour from these. */
-export type ProjectileKind = 'bullet' | 'shard' | 'fireball' | 'ember' | 'icicle' | 'ice_shard';
+export type ProjectileKind = 'bullet' | 'shard' | 'fireball' | 'ember' | 'icicle' | 'ice_shard' | 'ram' | 'molotov';
+
+/** Burning tar / fire cells dropped behind a moving projectile (装甲车焦油火路). */
+export interface Trail {
+  spacing: number;
+  /** Travelled distance at which the next cell drops. */
+  next: number;
+  duration: number;
+  radius: number;
+  tick: number;
+  damage: number;
+}
 
 export interface Projectile {
   id: number;
@@ -65,6 +99,11 @@ export interface Projectile {
   onExpire: ((p: Projectile) => void) | null;
   /** Gun bullets: affix snapshot taken when fired. */
   gun: GunFlags | null;
+  /** Seconds before the projectile starts moving (convoy stagger). */
+  delay: number;
+  /** Skips airborne enemies (装甲车, 燃油弹). */
+  groundOnly: boolean;
+  trail: Trail | null;
 }
 
 export interface GunFlags {
@@ -74,9 +113,11 @@ export interface GunFlags {
   shock: boolean;
 }
 
+export type ZoneKind = 'fire' | 'electric' | 'tornado';
+
 export interface Zone {
   id: number;
-  kind: 'fire' | 'electric';
+  kind: ZoneKind;
   x: number;
   z: number;
   radius: number;
@@ -87,6 +128,28 @@ export interface Zone {
   /** Damage per tick. */
   damage: number;
   element: Element;
+  /** Airborne enemies are ignored (燃油弹火海, 焦油火路). */
+  groundOnly: boolean;
+  /** Extra fraction of all damage taken while standing here (0.3 = +30%). */
+  vuln: number;
+  /** Pull speed toward the centre, m/s. 0 = none. */
+  pull: number;
+  vx: number;
+  vz: number;
+  /** Latch into a fire tornado (damage ×2) after overlapping a fire zone. */
+  flameStorm: boolean;
+  flaming: boolean;
+}
+
+/** Ground warning painted under a boss skill (enemies.md §3: ≥ 1.5 s). */
+export interface Telegraph {
+  id: number;
+  owner: number;
+  kind: 'circle' | 'lane';
+  x: number;
+  z: number;
+  t: number;
+  duration: number;
 }
 
 export interface Explosion {
@@ -103,6 +166,15 @@ export interface Arc {
   /** Polyline through the chained enemies, in [x, z] pairs. */
   points: number[];
   t: number;
+  /** Seconds before the arc becomes visible (lightning chains step after the sky bolt). */
+  delay: number;
+}
+
+export interface Impact {
+  x: number;
+  z: number;
+  t: number;
+  element: Element;
 }
 
 export interface Bolt {

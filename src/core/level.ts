@@ -50,6 +50,8 @@ export interface SpawnEntry {
   t: number;
   enemy: string;
   wave: number;
+  /** Stable id of the spawn group, so a crowd cap can finish a group it already started. */
+  group: number;
 }
 
 function parseGroup(raw: unknown, path: string): SpawnGroup {
@@ -148,13 +150,15 @@ export function eliteWaves(level: LevelData, enemies: ReadonlyMap<string, EnemyS
 /** Every individual spawn in time order. A group's spawns are spread evenly across its `over` window. */
 export function spawnSchedule(level: LevelData): SpawnEntry[] {
   const out: SpawnEntry[] = [];
+  let group = 0;
   level.waves.forEach((w, wave) => {
     for (const g of w.groups) {
+      const id = group++;
       for (let i = 0; i < g.count; i++) {
         const frac = g.count > 1 ? i / (g.count - 1) : 0;
-        out.push({ t: w.at + g.delay + g.over * frac, enemy: g.enemy, wave });
+        out.push({ t: w.at + g.delay + g.over * frac, enemy: g.enemy, wave, group: id });
       }
     }
   });
-  return out.sort((a, b) => a.t - b.t || a.wave - b.wave);
+  return out.sort((a, b) => a.t - b.t || a.wave - b.wave || a.group - b.group);
 }

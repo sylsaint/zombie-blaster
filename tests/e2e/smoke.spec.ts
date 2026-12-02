@@ -186,7 +186,7 @@ test('AC-WEB-01~04: menu → level 1 → fire within 2 s → drag aim → 3-choi
   await page.goto('./');
   await waitForBoot(page);
 
-  // Menu: chapter 1 with levels 1–2 shipped (2 locked until 1 is cleared) and 3–6 coming soon.
+  // Menu: level 1 is open, 2–6 are shipped and stay locked until the previous level is cleared.
   await expect(page.getByTestId('title')).toHaveText('高速打僵尸');
   await expect(page.getByTestId('start-btn')).toHaveText('开战');
   await expect(page.getByTestId('menu-level')).toHaveText('第 1 关 · 城郊公路');
@@ -195,8 +195,9 @@ test('AC-WEB-01~04: menu → level 1 → fire within 2 s → drag aim → 3-choi
   await expect(page.getByTestId('level-1')).toHaveAttribute('data-state', 'open');
   await expect(page.getByTestId('level-2')).toHaveAttribute('data-state', 'locked');
   for (const n of [3, 4, 5, 6]) {
-    await expect(page.getByTestId(`level-${n}`)).toHaveAttribute('data-state', 'soon');
+    await expect(page.getByTestId(`level-${n}`)).toHaveAttribute('data-state', 'locked');
     await expect(page.getByTestId(`level-${n}`)).toBeDisabled();
+    await expect(page.getByTestId(`level-${n}`)).toContainText('未解锁');
   }
   expect(await debug(page)).toMatchObject({ screen: 'menu', level: 1, unlocked: 1, audioUnlocked: false, audioState: 'locked', result: null, wallMax: 1000 });
   expect(await storedSave(page)).toBeNull();
@@ -227,7 +228,7 @@ test('AC-WEB-01~04: menu → level 1 → fire within 2 s → drag aim → 3-choi
   await expect(page.getByTestId('hud-level')).toHaveText('第 1 关');
   await expect(page.getByTestId('wall-hp')).toHaveText('1000/1000');
   await expect.poll(async () => (await debug(page)).audioUnlocked).toBe(true);
-  await expect.poll(async () => (await debug(page)).sfxLoaded).toBe(42);
+  await expect.poll(async () => (await debug(page)).sfxLoaded).toBe(45);
   await expect.poll(async () => (await debug(page)).bgmPlaying).toBe(true);
   expect((await debug(page)).bgmRate).toBe(1);
 
@@ -303,7 +304,7 @@ test('AC-WEB-01~04: menu → level 1 → fire within 2 s → drag aim → 3-choi
   expect(end.levelUps).toBeGreaterThanOrEqual(3);
   expect(end.drawCalls).toBeGreaterThan(0);
   expect(end.drawCalls).toBeLessThan(60);
-  expect(end.particles).toBeLessThanOrEqual(180);
+  expect(end.particles).toBeLessThanOrEqual(280);
   expect(end.damageNumbers).toBeLessThanOrEqual(30);
   expect(end.trauma).toBeLessThanOrEqual(1);
   expect(end.bgmPlaying).toBe(false);

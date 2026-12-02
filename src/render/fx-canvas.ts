@@ -10,8 +10,8 @@ export type NumberStyle = 'normal' | 'crit' | 'fire' | 'ice' | 'electric' | 'wal
 
 /** docs/art/web-defense-art-spec.md §4.3: colours and sizes per style. */
 export const NUMBER_STYLES: Record<NumberStyle, { color: string; size: number }> = {
-  normal: { color: '#FFFFFF', size: 16 },
-  crit: { color: '#FFD166', size: 22 },
+  normal: { color: '#FFFFFF', size: 20 },
+  crit: { color: '#FFD166', size: 28 },
   fire: { color: '#FF7A45', size: 17 },
   ice: { color: '#5CE1E6', size: 17 },
   electric: { color: '#B388FF', size: 17 },

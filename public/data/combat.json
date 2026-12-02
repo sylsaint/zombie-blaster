@@ -11,7 +11,7 @@
     "bullet_range": 30,
     "crit_chance": 0.1,
     "crit_multiplier": 1.5,
-    "hit_knockback": 0.18,
+    "hit_knockback": 0.38,
     "muzzle_z": -0.3
   },
   "wall": {

@@ -555,6 +555,12 @@ body {
   gap: 8px;
 }
 
+.xp__gun {
+  font-size: 13px;
+  color: var(--gold);
+  margin-left: 6px;
+}
+
 .xp__level {
   min-width: 52px;
   font-size: 18px;
@@ -669,12 +675,15 @@ body {
 .skills {
   display: flex;
   justify-content: center;
+  flex-wrap: nowrap;
   gap: 10px;
   min-height: 50px;
+  max-width: 100%;
 }
 
 .skill {
   position: relative;
+  flex: 0 0 50px;
   width: 50px;
   height: 50px;
   display: flex;
@@ -732,6 +741,14 @@ body {
 
 .skill--electric {
   --skill-color: linear-gradient(180deg, #a99bff, #6a4fe0);
+}
+
+.skill--physical {
+  --skill-color: linear-gradient(180deg, #8eb4e8, #2f6fd0);
+}
+
+.skill[data-skill='tornado'] {
+  --skill-color: linear-gradient(180deg, #9ef0ea, #1f8a84);
 }
 
 .wall-bar {

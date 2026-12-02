@@ -12,8 +12,9 @@ describe('SFX manifest', () => {
     .map((f) => f.replace(/\.mp3$/, ''))
     .sort();
 
-  it('ships the 42 MP3s from the handoff', () => {
-    expect(onDisk).toHaveLength(42);
+  it('ships the defense-line MP3s, including the three skill hits', () => {
+    expect(onDisk).toHaveLength(45);
+    expect(onDisk).toEqual(expect.arrayContaining(['sfx_lightning_crack', 'sfx_thermobaric_boom', 'sfx_ice_shatter']));
   });
 
   it('lists exactly the files on disk', () => {
@@ -165,10 +166,10 @@ describe('AudioEngine unlock and mute rules', () => {
     expect(contexts).toHaveLength(1);
     expect(engine.unlocked).toBe(true);
     expect(started).toHaveLength(1);
-    expect(fetch).toHaveBeenCalledTimes(43);
+    expect(fetch).toHaveBeenCalledTimes(46);
     expect(fetch).toHaveBeenCalledWith('/zombie-blaster/assets/audio/sfx/sfx_pistol_shot_01.mp3');
     expect(fetch).toHaveBeenCalledWith('/zombie-blaster/assets/audio/bgm/bgm_battle_loop.mp3');
-    expect(engine.loaded).toBe(42);
+    expect(engine.loaded).toBe(45);
 
     engine.play('gateGood');
     expect(started).toHaveLength(2);

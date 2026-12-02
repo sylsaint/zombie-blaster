@@ -23,6 +23,8 @@ export interface ZbDebug {
   readonly xpToNext: number;
   /** Level-ups earned this run. */
   readonly levelUps: number;
+  /** Sum of gun-affix stacks (枪械 Lv). */
+  readonly gunLevel: number;
   readonly upgradesOffered: number;
   /** Card ids on the open upgrade modal, empty when closed. */
   readonly offer: readonly string[];
@@ -55,6 +57,19 @@ export interface ZbDebug {
   readonly glbLoaded: boolean;
   readonly wallGlbLoaded: boolean;
   readonly dataReady: boolean;
+  readonly bossPhase: number;
+  /** Seconds left on the current boss ground telegraph, or 0. */
+  readonly bossWindup: number;
+  readonly bossWindupKind: string;
+  readonly bossVulnerable: boolean;
+  readonly bossRage: boolean;
+  readonly airAlive: number;
+  readonly bombersAlive: number;
+  readonly rams: number;
+  readonly bolts: number;
+  /** Age in seconds of the active sky bolt (the oldest if several overlap), or -1. */
+  readonly boltAge: number;
+  readonly zones: number;
 }
 
 declare global {
@@ -66,9 +81,10 @@ declare global {
 const KEYS = [
   'screen', 'level', 'time', 'wallHp', 'wallMax', 'shockwaveFired', 'aimMode', 'aimAngle', 'enemiesAlive', 'spawned',
   'kills', 'shotsFired', 'wave', 'waveCount', 'xp', 'xpToNext', 'levelUps', 'upgradesOffered', 'offer', 'offerSource',
-  'skills', 'affixes', 'timeScale', 'hitStopping', 'result', 'stars', 'coins', 'blueprints', 'unlocked', 'paused',
+  'skills', 'affixes', 'gunLevel', 'timeScale', 'hitStopping', 'result', 'stars', 'coins', 'blueprints', 'unlocked', 'paused',
   'audioUnlocked', 'audioState', 'sfxLoaded', 'bgmLoaded', 'bgmPlaying', 'bgmRate', 'muted', 'shake', 'trauma',
   'damageNumbers', 'particles', 'drawCalls', 'rendererReady', 'glbLoaded', 'wallGlbLoaded', 'dataReady',
+  'bossPhase', 'bossWindup', 'bossWindupKind', 'bossVulnerable', 'bossRage', 'airAlive', 'bombersAlive', 'rams', 'bolts', 'boltAge', 'zones',
 ] as const satisfies readonly (keyof ZbDebug)[];
 
 /** Publishes a frozen, getter-only view of live state on window.__ZB_DEBUG__ for automated tests. */

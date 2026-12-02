@@ -1,6 +1,6 @@
 import { Material, Vector3, type Object3D } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HIT_FLASH_TIME, SQUASH_TIME } from '../../src/core/sim';
+import { HIT_FLASH_TIME, HIT_TRAUMA_CAP, SQUASH_TIME } from '../../src/core/sim';
 import type { Enemy } from '../../src/core/entities';
 import { EffectsView, SHOCKWAVE_FADE, SHOCKWAVE_GROW, SHOCKWAVE_RADIUS, shockwaveRadius } from '../../src/render/effects-view';
 import { enemyPose, SQUASH } from '../../src/render/enemy-pose';
@@ -9,7 +9,7 @@ import { DAMAGE_NUMBER_LIFE, DamageNumbers, MAX_DAMAGE_NUMBERS, NUMBER_STYLES, n
 import { FOG_RANGE, MENU_RIG, PLAY_RIG, verticalFov } from '../../src/render/game-renderer';
 import { BULLET_COLORS, PALETTE } from '../../src/render/palette';
 import { PARTICLE_POOL, ParticlePool } from '../../src/render/particles';
-import { Shake, TRAUMA_CAP } from '../../src/render/shake';
+import { HIT_STACK_CAP, Shake, TRAUMA_CAP } from '../../src/render/shake';
 import { CRITICAL_HZ, wallState, wallTint } from '../../src/render/wall-view';
 import { emptyRun, levelRun, play } from '../helpers/data';
 
@@ -44,6 +44,20 @@ describe('AC-FX-01 · screen shake', () => {
       shake.update(1 / 60);
     }
     expect(shake.trauma).toBe(0);
+  });
+
+  it('ordinary hits stack only up to 0.35 and a disabled shake stays at 0', () => {
+    const shake = new Shake();
+    shake.addHit(0.1);
+    shake.addHit(0.1);
+    shake.addHit(0.1);
+    shake.addHit(0.1);
+    expect(shake.trauma).toBeCloseTo(HIT_STACK_CAP);
+    expect(HIT_TRAUMA_CAP).toBe(HIT_STACK_CAP);
+    shake.add(0.5);
+    expect(shake.trauma).toBeCloseTo(0.85);
+    shake.enabled = false;
+    expect(shake.offset(1)).toEqual({ x: 0, y: 0 });
   });
 
   it('the offset scales with trauma² and is 0 when shake is switched off', () => {
@@ -100,7 +114,7 @@ describe('AC-FX-03 · hit feedback without new materials', () => {
   }
 
   it('a fresh hit flashes at full strength for 60 ms and squashes to (1.15, 0.85)', () => {
-    expect(HIT_FLASH_TIME).toBe(0.06);
+    expect(HIT_FLASH_TIME).toBe(0.11);
     const e = { ...enemy(), flashT: HIT_FLASH_TIME, squashT: SQUASH_TIME };
     const pose = enemyPose(e, 0);
     expect(pose.flash).toBe(1);
@@ -120,14 +134,14 @@ describe('AC-FX-03 · hit feedback without new materials', () => {
     expect(frozen).toMatchObject({ dx: 0, dy: 0, pitch: 0, roll: 0 });
   });
 
-  it('particles share one pool of 180 and recycle the oldest', () => {
+  it('particles share one pool of 280 and recycle the oldest', () => {
     let seed = 1;
     const pool = new ParticlePool(PARTICLE_POOL, () => ((seed = (seed * 16807) % 2147483647) / 2147483647));
-    expect(pool.capacity).toBe(180);
+    expect(pool.capacity).toBe(280);
     for (let i = 0; i < 40; i++) {
       pool.burst('explosion', 0, 1, -5);
     }
-    expect(pool.active).toBe(180);
+    expect(pool.active).toBe(280);
     for (let i = 0; i < 120; i++) {
       pool.update(1 / 60);
     }
@@ -228,7 +242,7 @@ describe('AC-FX-04 · wall states and shockwave (art spec §3)', () => {
 describe('camera (art spec §1)', () => {
   it('play and menu rigs match the spec', () => {
     expect(PLAY_RIG.position.toArray()).toEqual([0, 15.8, 10.2]);
-    expect(PLAY_RIG.target.toArray()).toEqual([0, 0.3, -8.2]);
+    expect(PLAY_RIG.target.toArray()).toEqual([0, 0.3, -9.7]);
     expect(PLAY_RIG.hfov).toBe(36);
     expect(MENU_RIG.position.toArray()).toEqual([0, 5.4, 7.6]);
     expect(MENU_RIG.target.toArray()).toEqual([0, 0.9, -0.5]);

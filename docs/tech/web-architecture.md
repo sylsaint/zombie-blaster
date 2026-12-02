@@ -27,7 +27,7 @@ src/
     entities.ts         Enemy / Projectile / Zone / Spit 数据结构
     cards.ts            三选一抽卡（技能、技能进阶、词条、精英轮盘）
     affixes.ts          词条表（齐射、连发、穿甲、次级分裂弹、子弹爆炸、急冻子弹、电磁子弹）与前置门槛
-    skills/             主动技能：types.ts（SkillImpl / SkillHost 接口）、registry.ts、thermobaric / dry-ice / emp
+    skills/             主动技能：types.ts（SkillImpl / SkillHost 接口）、registry.ts、thermobaric / dry-ice / emp / armored-car / fuel-bomb / tornado
     config.ts           combat.json：防线、枪械、经验曲线、技能栏、轮盘、奖励、军械库
     enemies.ts / level.ts / data.ts  敌人表、关卡波次、章节与 GameData 汇总校验
     rewards.ts          星级（按防线剩余血量）与金币/图纸结算
@@ -37,12 +37,12 @@ src/
   render/               Three.js 与 2D Canvas，只读 core 的状态
     renderer.ts         创建 WebGLRenderer（失败不抛异常）
     game-renderer.ts    场景、主题（天空/雾/灯光）、相机机位、震屏、投影工具
-    battlefield.ts      公路、路肩、护栏、标线、锥桶、水泥块（InstancedMesh，第 2 关为立交布局）
+    battlefield.ts      公路、路肩、护栏、标线与路边道具（InstancedMesh）。关卡序号切换布局：1 城郊、2 立交、3 断桥、4 夜路、5 化工桶、6 收费岛
     wall-view.ts        prop_defense_wall.glb + 三态着色 + 受击闪红 + 烟柱；加载失败时程序化占位
     hero-view.ts        墙后炮手（士兵 + 步枪合并成一个几何体）、转向、后坐力、枪口位置
-    enemy-view.ts       僵尸 InstancedMesh（walker / runner / brute）、假阴影、精英光环、冻结冰壳
+    enemy-view.ts       僵尸 InstancedMesh（walker / runner / brute / mutant）、假阴影、精英光环、冻结冰壳、飞尸翅膀、Boss 护盾
     enemy-pose.ts       程序化姿态（走路颠簸、受击压扁、闪白、冻结、电击抖动、死亡后仰缩小），纯函数
-    effects-view.ts     子弹/元素曳光、枪口闪光、温压火球/火圈、干冰冰锥/冰面、电磁雷柱/电弧、酸液、半环冲击波、准星
+    effects-view.ts     子弹/元素曳光、枪口闪光、温压火球/火圈、干冰冰锥、电磁雷柱/电弧、装甲车、燃油瓶与火海、旋风、酸液、Boss 地面预警、半环冲击波、准星
     particles.ts        共享方块粒子池（180）
     fx-canvas.ts        2D Canvas 叠层：伤害数字（≤ 30）、经验球、精英头顶血条
     shake.ts            创伤值震屏（上限 1，可关）
@@ -58,8 +58,8 @@ src/
     overlay.ts          主菜单（选关、军械库、开局核心）、HUD、升级弹窗、设置/暂停、结算、飘字、WebGL 兜底提示
     aim-input.ts        Pointer Events 按住拖动瞄准
 public/
-  data/                 combat / enemies / affixes / skills / chapter / level_01 / level_02（JSON，运行时加载）
-  assets/models/        *.glb（士兵、步枪、僵尸、精英、prop_defense_wall、prop_armored_car[PR2]）
+  data/                 combat / enemies / affixes / skills / chapter / level_01 … level_06（JSON，运行时加载）
+  assets/models/        *.glb（士兵、步枪、僵尸、精英、Boss、prop_defense_wall、prop_armored_car）
   assets/textures/      palette.png（256×256 调色板）
   assets/audio/sfx/     42 个 MP3 音效
   assets/audio/bgm/     bgm_battle_loop.mp3（15 s 无缝循环）
@@ -92,12 +92,12 @@ tests/
 
 | 机位 | 位置 | 看向 | 水平 FOV |
 | --- | --- | --- | --- |
-| 战斗 `PLAY_RIG` | (0, 15.8, 10.2) | (0, 0.3, −8.2) | 36° |
+| 战斗 `PLAY_RIG` | (0, 15.8, 10.2) | (0, 0.3, −9.7) | 36° |
 | 菜单 `MENU_RIG` | (0, 5.4, 7.6) | (0, 0.9, −0.5) | 32° |
 
 - 相机保持**水平 FOV** 不变，竖直 FOV 按宽高比反算（`verticalFov`），瘦长手机多看到纵深、路宽不变。进出关卡时两套机位平滑插值。
 - 战斗机位俯角约 40°（由美术规范给出的位置和看向点决定：atan(15.5 / 18.4)）。Issue #45 里提到的 34–38° 与美术规范冲突，按美术规范实现。
-- 雾 38–105 m；天空是一张竖向渐变 `CanvasTexture`。第 1 关「城郊公路」与第 2 关「废弃立交」各有一套天空、雾、半球光/方向光颜色和路面配色（`level_0N.json` 的 `theme`），第 2 关额外切换立交布局（更窄路面 + 两侧高架护栏）。
+- 雾 38–105 m；天空是一张竖向渐变 `CanvasTexture`。六关各有一套天空、雾、半球光/方向光和路面配色（`level_0N.json` 的 `theme`，见美术规范 §2.2），并切换路边道具布局。战斗注视点在规范的 `(0, 0.3, −8.2)` 上再沿 −Z 移了 1.5 m，让城墙更靠近底部技能栏。
 - 坐标：防线在 **Z = 0**，僵尸从 Z ≈ −22 走向防线，Z 越大越靠近墙；炮手站在墙后 (0, 0.6)。
 
 ## 5. 防线与输入（AC-DL）
@@ -112,8 +112,9 @@ tests/
 - 每只僵尸掉经验，第 k 级需要 **8 + 6(k − 1)**。第 1 关首波 0 s 开刷，首次升级在 10 s 内（平衡测试里约 6–7 s）。
 - 攒满后游戏时钟在 **0.15 s** 内缓降到 0，弹出三选一；卡片互不重复、不出满级项。技能栏上限 **4**，满了以后只出已有技能的进阶和词条。同帧多个升级/轮盘排队依次弹出。
 - **词条**：齐射、连发、穿甲、次级分裂弹为基础词条；子弹爆炸 / 急冻子弹 / 电磁子弹分别要求先拥有温压弹 / 干冰弹 / 电磁穿刺。
-- **技能注册表**（`core/skills/registry.ts`）：每个主动技能是一个实现 `SkillImpl` 的模块（参数清单、进阶清单、冷却、`cast(host, state)`），通过 `SkillHost` 接口调用模拟（找目标、发射、爆炸、连锁、地面区域）。`skills.json` 解析时会逐项核对参数和进阶是否与实现匹配。PR2 加装甲车 / 燃油弹 / 旋风加农只需新增模块、注册一行、`skills.json` 一条。
-- 阶段一三个技能：温压弹（火球 + 爆炸，进阶「烈焰火圈」与扩大半径）、干冰弹（冰锥 + 冰冻/减速冰面）、电磁穿刺（雷柱 + 连锁电弧、麻痹）。
+- **技能注册表**（`core/skills/registry.ts`）：每个主动技能是一个实现 `SkillImpl` 的模块（参数清单、进阶清单、冷却、`cast(host, state)`），通过 `SkillHost` 接口调用模拟（找目标、发射、爆炸、连锁、地面区域）。`skills.json` 解析时会逐项核对参数和进阶是否与实现匹配。
+- 六个主动技能：温压弹（火球 + 爆炸）、干冰弹（冰锥 + 冰冻）、电磁穿刺（先在目标上方聚能，再从 Y≈20 m 劈下，然后 60 ms 一跳连锁）、装甲车（整列碾压，`groundOnly`，不命中飞尸；车队 / 焦油火路 / 加宽）、燃油弹（火海 DoT，同样不命中飞尸；范围 / 连扔 / 易伤）、旋风加农（移动龙卷，地面与空中都吸；穿过火区后烈焰风暴伤害 ×2 / 双旋风）。单局最多 4 个，底部技能栏横向居中、不换行。
+- v0.3.1 手感（`feel-tuning-v0.3.1.md`，视觉尺寸以美术 v0.4 为准）：普通命中不加冻帧，创伤 0.10 且连发叠加封顶 0.35；暴击冻帧 20 ms，杂兵击杀 12 ms，电磁主劈 40 ms。第一次三选一同时给出枪械质变和主动技能；枪械词条不足 3 层时每轮至少一张。HUD 显示「枪械 Lv.N」，并按层数换步枪 / 重机枪 / 脉冲枪。同屏超过 52 人时推迟下一组刷新。安卓 Chrome 在震屏开启时对命中做短震动。
 - **精英轮盘**：击杀精英后弹出 1–3 次连续选卡（概率见 `combat.json`）。
 
 ## 7. 打击感（AC-FX，美术规范 §3–§6）
@@ -138,14 +139,14 @@ tests/
 
 1. 页面加载时**不创建** `AudioContext`；解锁前 `play()` 静默返回。
 2. 第一次 `pointerdown` / `touchend` / `keydown` / `click`（捕获阶段）创建并 `resume()`，播放静音 buffer，然后并行下载解码 42 个 SFX + 1 个 BGM。单个文件失败只打一条 `console.warn`（SFX 一条、BGM 一条）。
-3. **BGM**：`bgm_battle_loop.mp3` 以 `loop = true` 播放，独立增益 **0.35** 接在主音量之下，所以静音按钮同时静音 BGM；进入关卡开始、离开关卡停止；`setBgmRate(1.08)` 预留给 PR2 Boss 狂暴阶段。BGM 加载失败不影响游戏。
+3. **BGM**：`bgm_battle_loop.mp3` 以 `loop = true` 播放，独立增益 **0.35** 接在主音量之下，所以静音按钮同时静音 BGM；进入关卡开始、离开关卡停止。Boss 进入阶段 2 及以上（狂暴）时 `setBgmRate(1.08)`，离开关卡或 Boss 倒下时回到 1。BGM 加载失败不影响游戏。
 4. 页面切到后台（`visibilitychange`）：游戏暂停（`Game.pause()`）、主音量归零并 `suspend()`；回来时恢复。
 5. 静音按钮切换主音量并写进存档。
 6. 每类音效有并发上限和最短间隔；命中类随机 ±5% 变调。连杀每 **8** 只升 1 个半音（上限 12），1.8 s 没有击杀归零。事件与音效对应见美术规范 §6.2（开火、命中肉/金属、冰裂、击杀、三档爆炸、防线受击、冲击波、升级、选卡、精英出场/砸地、胜负、金币）。
 
 ## 9. 关卡、进度与存档（AC-RW）
 
-- `chapter.json` 列出第一章 6 关；阶段一只发布 `level_01.json`（城郊公路，220 只普通 + 1 精英）和 `level_02.json`（废弃立交，含奔跑者和吐酸者）。主菜单选关：1–2 关可玩（第 2 关通关第 1 关后解锁），3–6 关显示「即将开放」。
+- `chapter.json` 列出第一章 6 关，`level_01.json`–`level_06.json` 都可进入。主菜单按存档解锁：通关第 n 关解锁第 n+1 关（1→6），未解锁显示「未解锁」而不是「即将开放」。第 3 关是断桥 + 重甲 + 铁甲冲锋巨尸，第 4 关是夜间高速 + 飞尸 + 自爆，第 5 关是化工毒雾 + 冰火抗性，第 6 关是血暮收费站 + 突变巨兽。
 - 波次表：每波 `at`（秒）+ 若干组 `{enemy, count, delay, over}`，`over` 秒内均匀刷出；全部刷完且全部死亡即胜利。
 - **星级**：★1 通关、★2 防线剩余 ≥ 50%、★3 ≥ 85%。
 - **奖励**：胜利 = 基础金币 × 星级倍率，首通额外 +100% 金币和图纸；失败 = 基础 × 35% × 波次进度，外加 1–2 张图纸。
@@ -187,7 +188,7 @@ URL 参数 `?speed=N`（1–8）让游戏时钟加速，只用于自动化和排
 | 命令 | 内容 |
 | --- | --- |
 | `npm run typecheck` | `tsc --noEmit`，覆盖 `src/`、`tests/` 和配置文件 |
-| `npm test` | Vitest：AC-DL-01~03（防线、冲击波、瞄准）、AC-SK-01~05（经验曲线、时钟缓降、三选一、技能栏上限、词条门槛、三技能进阶、注册表扩展、精英轮盘）、AC-FX-01~04 纯逻辑、AC-RW-01~04（星级、失败奖励、解锁、存档）、关卡 JSON 校验、状态机与第 1 关可通关平衡、`core` 纯净性、字形覆盖、音效与 BGM |
+| `npm test` | Vitest：AC-DL-01~03、AC-SK-01~05（含装甲车 / 燃油弹 / 旋风加农与对空）、AC-EN-01~04（6 关表、元素克制、自爆、第 3/6 关 Boss 预警打断与眩晕易伤）、AC-FX-01~04、AC-RW-01~04（军械库花费与 1→6 解锁）、状态机与第 1 关平衡、`core` 纯净性、字形、音效与 BGM |
 | `npm run build` | 类型检查 + Vite 打包 |
 | `npm run test:e2e` | Playwright：先构建，再用 `vite preview --base /zombie-blaster/` 模拟 Pages 子路径 |
 
@@ -196,6 +197,7 @@ Playwright（`tests/e2e/smoke.spec.ts`，390×844）：
 - 任何 `console.error`、`pageerror`、带 WebGL/GL 字样的警告、请求失败或 HTTP ≥ 400 都判失败。
 - **AC-WEB-01~04 主流程**（真实速度）：主菜单（选关状态、音频未解锁、触摸不滚动）→ `menu.png` → 「开战」进入第 1 关，2 s 内刷怪并开火、音频解锁、BGM 播放 → 按住拖动：`aimMode` 变 `manual`、枪口跟手 → `combat-action.png` → 松手回到自动 → 10 s 内首次升级，3 张不同的卡、时钟冻结 → `upgrade-modal.png` → 选卡 → 后台暂停与恢复 → 一路选卡直到结算 → `results.png`，存档写入 → 再来一次 → 暂停退出 → 刷新后金币、星级、解锁的第 2 关和静音设置都还在。
 - 另有：第 2 关 4 倍速实跑、损坏存档兜底、禁用 WebGL 兜底、桌面 9:16 布局、调试对象只读。
+- `tests/e2e/phase2.spec.ts`：6 关解锁与军械库升级刷新保留、第 3 关小 Boss 地面预警与冲锋后眩晕（BGM 1.08）、第 4 关飞尸 / 自爆 / 装甲车、第 5 关化工主题、第 6 关章节 Boss 狂暴、结算文案「含首通」。同样零 console / page / WebGL 报错。
 - 截图默认写到 `test-results/screenshots/`，可用环境变量 `ZB_SHOTS_DIR` 改目录；CI 作为 artifact 上传。
 
 ## 14. CI 与 GitHub Pages 发布

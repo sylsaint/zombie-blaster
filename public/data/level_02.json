@@ -4,7 +4,7 @@
   "title": "废弃立交",
   "duration": 105,
   "hp_multiplier": 1.18,
-  "grunt_total": 260,
+  "grunt_total": 380,
   "elite_hp": 2800,
   "base_coins": 160,
   "first_clear_blueprints": 6,
@@ -22,53 +22,53 @@
     "hemi_intensity": 1.4
   },
   "waves": [
-    { "at": 0, "groups": [{ "enemy": "walker", "count": 14, "delay": 0, "over": 2 }] },
+    { "at": 0, "groups": [{ "enemy": "walker", "count": 16, "delay": 0, "over": 2 }] },
     {
-      "at": 12,
+      "at": 10,
       "groups": [
-        { "enemy": "walker", "count": 22, "delay": 0, "over": 8 },
-        { "enemy": "runner", "count": 12, "delay": 3, "over": 6 }
+        { "enemy": "walker", "count": 32, "delay": 0, "over": 4 },
+        { "enemy": "runner", "count": 18, "delay": 0.3, "over": 3 }
       ]
     },
     {
-      "at": 26,
+      "at": 24,
       "groups": [
-        { "enemy": "walker", "count": 24, "delay": 0, "over": 10 },
-        { "enemy": "spitter", "count": 6, "delay": 2, "over": 8 },
-        { "enemy": "runner", "count": 10, "delay": 6, "over": 5 }
+        { "enemy": "walker", "count": 32, "delay": 0, "over": 5 },
+        { "enemy": "spitter", "count": 10, "delay": 0.4, "over": 5 },
+        { "enemy": "runner", "count": 18, "delay": 0.6, "over": 4 }
       ]
     },
     {
-      "at": 41,
+      "at": 40,
       "groups": [
-        { "enemy": "walker", "count": 26, "delay": 0, "over": 10 },
-        { "enemy": "runner", "count": 12, "delay": 4, "over": 6 },
-        { "enemy": "elite", "count": 1, "delay": 5, "over": 0 }
+        { "enemy": "walker", "count": 34, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 20, "delay": 0.4, "over": 4 },
+        { "enemy": "elite", "count": 1, "delay": 2, "over": 0 }
       ]
     },
     {
-      "at": 57,
+      "at": 55,
       "groups": [
-        { "enemy": "walker", "count": 24, "delay": 0, "over": 10 },
-        { "enemy": "spitter", "count": 8, "delay": 0, "over": 8 },
-        { "enemy": "runner", "count": 14, "delay": 5, "over": 6 }
+        { "enemy": "walker", "count": 30, "delay": 0, "over": 5 },
+        { "enemy": "spitter", "count": 12, "delay": 0.4, "over": 5 },
+        { "enemy": "runner", "count": 22, "delay": 0.6, "over": 4 }
       ]
     },
     {
-      "at": 73,
+      "at": 72,
       "groups": [
-        { "enemy": "walker", "count": 22, "delay": 0, "over": 10 },
-        { "enemy": "runner", "count": 18, "delay": 2, "over": 8 },
-        { "enemy": "spitter", "count": 6, "delay": 4, "over": 6 }
+        { "enemy": "walker", "count": 30, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 26, "delay": 0.3, "over": 4 },
+        { "enemy": "spitter", "count": 12, "delay": 0.5, "over": 4 }
       ]
     },
     {
-      "at": 89,
+      "at": 88,
       "groups": [
-        { "enemy": "walker", "count": 20, "delay": 0, "over": 10 },
-        { "enemy": "runner", "count": 16, "delay": 3, "over": 8 },
-        { "enemy": "spitter", "count": 6, "delay": 0, "over": 6 },
-        { "enemy": "elite", "count": 2, "delay": 6, "over": 2 }
+        { "enemy": "walker", "count": 26, "delay": 0, "over": 5 },
+        { "enemy": "runner", "count": 30, "delay": 0.3, "over": 4 },
+        { "enemy": "spitter", "count": 12, "delay": 0.5, "over": 4 },
+        { "enemy": "elite", "count": 2, "delay": 2, "over": 1 }
       ]
     }
   ]
