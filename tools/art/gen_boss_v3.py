@@ -1,7 +1,7 @@
 """v3 Boss: boss_mutant (突变巨兽), Kenney-style bevelled blocky chibi, palette UVs only.
 
 Usage (repo root):  blender -b --factory-startup -P tools/art/gen_boss_v3.py
-Output: assets/models/boss_mutant.glb with TWO mesh objects (tech-lead request):
+Output: public/assets/models/boss_mutant.glb with TWO mesh objects (tech-lead request):
   - boss_mutant : body, material mat_palette
   - weakpoint   : glowing crystal cluster on the hump behind the neck, material mat_weakpoint
                   (same palette texture, orange / fire-yellow swatch UVs; the engine drives the glow)
@@ -24,8 +24,8 @@ from blocky_lib import V, at, cbox, cprism, csweep, rect  # noqa: E402
 from mathutils import Matrix  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-PALETTE = os.path.join(ROOT, "assets", "textures", "palette.png")
-OUT = os.path.join(ROOT, "assets", "models", "boss_mutant.glb")
+PALETTE = os.path.join(ROOT, "public", "assets", "textures", "palette.png")
+OUT = os.path.join(ROOT, "public", "assets", "models", "boss_mutant.glb")
 
 FLESH, FLESH_D, BELLY = "rotpurple", "dkgreen", "cream"
 MUT, MUT_D, BONE = "green", "dkgreen", "offwhite"

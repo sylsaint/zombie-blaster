@@ -1,5 +1,7 @@
 # Technical plan
 
+> **Historical (Godot era).** The project moved to Three.js + TypeScript + Vite; the current plan is [`web-architecture.md`](web-architecture.md). The Godot code this page describes lives on branch `archive/godot-v0.1.2`. Gameplay budgets below (lane inset, gate clearance, horde batching, triangle counts) still apply unless `web-architecture.md` says otherwise.
+
 Starting point for a portrait lane shooter (向僵尸开炮 style) on low-end Android. Godot 4.7.2, GDScript, Compatibility renderer. Design docs are not written yet; nothing below is a gameplay system, and numbers are budgets to profile against, not tuned values.
 
 The greybox only has a lane, a fixed rear-top camera, and a placeholder that maps horizontal drag into clamped X (`scripts/lane_motion.gd`). Squads, gates, and hordes come later and should reuse that X mapping.

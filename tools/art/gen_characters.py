@@ -2,7 +2,7 @@
 
 Usage (repo root):
   blender -b --factory-startup -P tools/art/gen_characters.py [-- name1 name2 ...]
-Outputs assets/models/*.glb. Authored directly in metres, Blender space (Z up, faces +Y);
+Outputs public/assets/models/*.glb. Authored directly in metres, Blender space (Z up, faces +Y);
 the glTF exporter writes Y-up / facing -Z. Origin = centre between the feet.
 
 Models: chr_soldier_a/b/c (gear tiers, shared pose), wpn_pistol/rifle/shotgun/gatling/rocket
@@ -19,8 +19,8 @@ import lowpoly_lib as L  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-PALETTE = os.path.join(ROOT, "assets", "textures", "palette.png")
-OUT = os.path.join(ROOT, "assets", "models")
+PALETTE = os.path.join(ROOT, "public", "assets", "textures", "palette.png")
+OUT = os.path.join(ROOT, "public", "assets", "models")
 
 V = Vector
 FRONT8 = math.pi / 2 - math.pi / 8     # phase that puts a flat facet facing +Y

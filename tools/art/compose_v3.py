@@ -19,7 +19,7 @@ def tris(folder):
     return out
 
 
-M3 = os.path.join(ROOT, "assets", "models")
+M3 = os.path.join(ROOT, "public", "assets", "models")
 M2 = os.path.join(M3, "_v2")
 CREDIT = "v3: rebuilt on Kenney Mini Characters / Graveyard Kit proportions (CC0, kenney.nl)"
 

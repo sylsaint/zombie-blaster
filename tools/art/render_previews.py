@@ -12,7 +12,7 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-MODELS = os.path.join(ROOT, "assets", "models")
+MODELS = os.path.join(ROOT, "public", "assets", "models")
 RAW = os.path.join(ROOT, "docs", "art", "samples", "_raw")
 os.makedirs(RAW, exist_ok=True)
 

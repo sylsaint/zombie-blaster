@@ -12,8 +12,8 @@ sys.path.insert(0, HERE)
 import render_previews as rp  # noqa: E402
 
 ROOT = rp.ROOT
-V3 = os.path.join(ROOT, "assets", "models")
-V2 = os.path.join(ROOT, "assets", "models", "_v2")
+V3 = os.path.join(ROOT, "public", "assets", "models")
+V2 = os.path.join(ROOT, "public", "assets", "models", "_v2")
 RAW = rp.RAW
 SAMPLES = 32
 

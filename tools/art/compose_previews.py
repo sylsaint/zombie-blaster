@@ -24,9 +24,9 @@ def tris():
     sys.path.insert(0, os.path.dirname(__file__))
     import verify_glb as vg
     out = {}
-    for f in os.listdir(os.path.join(ROOT, "assets", "models")):
+    for f in os.listdir(os.path.join(ROOT, "public", "assets", "models")):
         if f.endswith(".glb"):
-            js, binc = vg.load(os.path.join(ROOT, "assets", "models", f))
+            js, binc = vg.load(os.path.join(ROOT, "public", "assets", "models", f))
             n = 0
             for m in js["meshes"]:
                 for pr in m["primitives"]:

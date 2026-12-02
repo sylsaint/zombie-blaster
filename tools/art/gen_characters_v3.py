@@ -2,7 +2,7 @@
 
 Usage (repo root):
   blender -b --factory-startup -P tools/art/gen_characters_v3.py [-- name1 name2 ...]
-Outputs assets/models/*.glb (v2 is kept in assets/models/_v2/, generator tools/art/gen_characters.py).
+Outputs public/assets/models/*.glb (v2 is kept in public/assets/models/_v2/, generator tools/art/gen_characters.py).
 
 Derived from Kenney (CC0, www.kenney.nl): the soldiers are rebuilt part by part over Kenney Mini Characters
 "character-male-c" (proportions x2.1, part layout, face layout, cap + brim), the zombies over Kenney Graveyard
@@ -24,8 +24,8 @@ from blocky_lib import F_F, F_FR, F_FL, F_R, F_L, F_B, F_BL, F_BR  # noqa: E402
 from mathutils import Matrix  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-PALETTE = os.path.join(ROOT, "assets", "textures", "palette.png")
-OUT = os.path.join(ROOT, "assets", "models")
+PALETTE = os.path.join(ROOT, "public", "assets", "textures", "palette.png")
+OUT = os.path.join(ROOT, "public", "assets", "models")
 
 # ----------------------------------------------------------------------------- shared soldier pose
 # v2 hand/weapon frame (the wpn_* builders below are authored in it) and the v3 offset.

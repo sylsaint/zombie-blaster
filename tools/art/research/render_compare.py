@@ -22,10 +22,10 @@ KK_SKL = os.path.join(TP, "kaykit/KayKit-Character-Pack-Skeletons-1.0-main/addon
 # soldier/zombie: (file, anim track, frame offset, meshes to keep (None = all), height m)
 SETS = {
     "v2": dict(
-        soldier=(os.path.join(ROOT, "assets/models/chr_soldier_b.glb"), None, 0, None, None),
-        soldier_wpn=os.path.join(ROOT, "assets/models/wpn_rifle.glb"),
-        zombie=(os.path.join(ROOT, "assets/models/enm_walker.glb"), None, 0, None, None),
-        gun=os.path.join(ROOT, "assets/models/wpn_rifle.glb"), rot=0),
+        soldier=(os.path.join(ROOT, "public/assets/models/chr_soldier_b.glb"), None, 0, None, None),
+        soldier_wpn=os.path.join(ROOT, "public/assets/models/wpn_rifle.glb"),
+        zombie=(os.path.join(ROOT, "public/assets/models/enm_walker.glb"), None, 0, None, None),
+        gun=os.path.join(ROOT, "public/assets/models/wpn_rifle.glb"), rot=0),
     "kenney": dict(
         soldier=(os.path.join(TP, "kenney/mini-characters", KG, "character-male-c.glb"), "holding-both-shoot", 4, None, 1.55),
         soldier_hand_gun=os.path.join(TP, "kenney/blaster-kit", KG, "blaster-d.glb"),

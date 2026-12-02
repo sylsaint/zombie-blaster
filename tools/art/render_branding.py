@@ -6,12 +6,12 @@ Two stages, one file:
      -> docs/art/samples/_raw/brand_*.png (transparent RGBA layers)
   2) compose (system python3 + Pillow):
        python3 tools/art/render_branding.py
-     -> assets/branding/*.png and docs/art/samples/sample_branding.png
+     -> public/assets/ui/branding/*.png and docs/art/samples/sample_branding.png
 
      python3 tools/art/render_branding.py splash sample   # only some steps (icons, splash, sample)
 
 Title font: ZCOOL KuaiLe (站酷快乐体, SIL OFL 1.1) from research/third_party/fonts/ (full font; the UI subset
-assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf also covers 高速打僵尸).
+public/assets/fonts/ZCOOLKuaiLe-Regular.ttf also covers 高速打僵尸).
 Game title: 高速打僵尸 (confirmed). It is only baked into the splash; the icons carry no text.
 """
 import math
@@ -21,7 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 RAW = os.path.join(ROOT, "docs", "art", "samples", "_raw")
-OUT = os.path.join(ROOT, "assets", "branding")
+OUT = os.path.join(ROOT, "public", "assets", "ui", "branding")
 SAMPLES = os.path.join(ROOT, "docs", "art", "samples")
 FONT = os.path.join(ROOT, "research", "third_party", "fonts", "ZCOOLKuaiLe-Regular.ttf")
 TITLE = "高速打僵尸"   # confirmed game title
