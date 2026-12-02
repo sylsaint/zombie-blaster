@@ -1,3 +1,4 @@
+import type { CombatConfig } from './config';
 import type { LevelData } from './level';
 
 export type Outcome = 'win' | 'fail';
@@ -5,69 +6,70 @@ export type Outcome = 'win' | 'fail';
 export interface RunSummary {
   outcome: Outcome;
   levelIndex: number;
-  /** Soldiers alive at the end. */
-  squadCount: number;
-  /** 0..1 progress by distance; a finale counts as 1. */
-  progress: number;
-  /** Elite/boss skill hits that landed on the squad (★3 allows at most 1). */
-  skillHits: number;
-  /** Coins dropped and picked up during the run (elite gold). */
-  pickupCoins: number;
+  wallHp: number;
+  wallMax: number;
+  /** Waves that had started when the run ended. */
+  wavesReached: number;
+  waveCount: number;
   kills: number;
-  distance: number;
+  time: number;
+  levelUps: number;
 }
 
 export interface Reward {
   stars: number;
   coins: number;
-  parts: number;
+  blueprints: number;
   firstClear: boolean;
-  /** First three-star chest, paid separately from the normal settlement. */
-  chestCoins: number;
-  chestParts: number;
+  /** Part of `coins` that is the one-off first-clear bonus. */
+  firstClearCoins: number;
 }
 
 export interface LevelRecord {
   cleared: boolean;
   bestStars: number;
-  threeStarChest: boolean;
 }
 
-/** progression.md: ★1 clear, ★2 headcount ≥ the level's target, ★3 at most one elite/boss skill hit. Each judged independently. */
-export function starFlags(level: LevelData, run: RunSummary): [boolean, boolean, boolean] {
-  if (run.outcome !== 'win') {
-    return [false, false, false];
+export function wallRatio(run: Pick<RunSummary, 'wallHp' | 'wallMax'>): number {
+  return run.wallMax > 0 ? Math.min(Math.max(run.wallHp / run.wallMax, 0), 1) : 0;
+}
+
+/** AC-RW-01: ★1 clear, ★2 wall ≥ 50%, ★3 wall ≥ 85% at the end; 0 on a defeat. */
+export function countStars(rules: CombatConfig['rewards'], run: Pick<RunSummary, 'outcome' | 'wallHp' | 'wallMax'>): number {
+  if (run.outcome !== 'win' || run.wallHp <= 0) {
+    return 0;
   }
-  return [true, run.squadCount >= level.star2Headcount, run.skillHits <= 1];
+  const ratio = wallRatio(run);
+  const [two, three] = rules.starWallThresholds;
+  return ratio >= three ? 3 : ratio >= two ? 2 : 1;
 }
 
-export function countStars(level: LevelData, run: RunSummary): number {
-  return starFlags(level, run).filter(Boolean).length;
-}
-
-export function computeReward(level: LevelData, run: RunSummary, record: LevelRecord | undefined): Reward {
-  const r = level.rewards;
+/**
+ * progression.md §2. A win pays base coins × the star multiplier; the first clear adds the
+ * level's blueprints and 100% extra coins once. A defeat pays base × 35% × waves reached / total
+ * plus 1–2 blueprints (AC-RW-02).
+ */
+export function computeReward(rules: CombatConfig['rewards'], level: LevelData, run: RunSummary, record: LevelRecord | undefined): Reward {
   if (run.outcome === 'fail') {
-    const progress = Math.min(Math.max(run.progress, 0), 1);
+    const share = run.waveCount > 0 ? Math.min(Math.max(run.wavesReached / run.waveCount, 0), 1) : 0;
+    const [few, many] = rules.failBlueprints;
     return {
       stars: 0,
-      coins: Math.floor(r.baseClearCoins * r.failCoinRatio * progress),
-      parts: 0,
+      coins: Math.floor(level.baseCoins * rules.failCoinRatio * share),
+      blueprints: share >= 0.5 ? many : few,
       firstClear: false,
-      chestCoins: 0,
-      chestParts: 0,
+      firstClearCoins: 0,
     };
   }
-  const stars = countStars(level, run);
-  const multiplier = r.starCoinMultipliers[stars - 1] ?? 1;
+  const stars = Math.max(1, countStars(rules, run));
+  const coins = Math.floor(level.baseCoins * (rules.starCoinMultipliers[stars - 1] ?? 1));
   const firstClear = !record?.cleared;
-  const chest = stars === 3 && !record?.threeStarChest;
+  const firstClearCoins = firstClear ? Math.floor(coins * rules.firstClearCoinBonus) : 0;
   return {
     stars,
-    coins: Math.floor(r.baseClearCoins * multiplier) + Math.max(0, Math.floor(run.pickupCoins)),
-    parts: firstClear ? r.firstClearParts : 0,
+    coins: coins + firstClearCoins,
+    blueprints: firstClear ? level.firstClearBlueprints : 0,
     firstClear,
-    chestCoins: chest ? Math.floor(r.baseClearCoins * r.threeStarChestCoinMultiplier) : 0,
-    chestParts: chest ? r.threeStarChestParts : 0,
+    firstClearCoins,
   };
 }

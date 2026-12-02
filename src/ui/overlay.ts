@@ -1,23 +1,56 @@
-import type { RunResult, Screen } from '../core/game';
-import { ATTACK, attackCost, attackUnlocked, canBuyAttack, levelRecord, type SaveData } from '../core/save';
-import type { SkillSpec } from '../core/skills';
+import type { Card } from '../core/cards';
+import type { Element } from '../core/config';
+import type { Chapter, GameData } from '../core/data';
+import type { Offer, RunResult, Screen } from '../core/game';
+import type { LevelData } from '../core/level';
+import { activeStartCore, armoryCost, ARMORY_TRACKS, canBuyArmory, levelRecord, unlockedCores, type ArmoryTrackId, type SaveData } from '../core/save';
 
 export interface OverlayHandlers {
+  onSelectLevel(index: number): void;
   onStart(): void;
+  onArmory(track: ArmoryTrackId): void;
+  onCore(): void;
+  onOpenSettings(): void;
+  onCloseSettings(): void;
+  onPause(): void;
+  onResume(): void;
   onBack(): void;
   onRetry(): void;
+  onNext(): void;
   onMenu(): void;
   onPick(index: number): void;
-  onAttack(): void;
   onMute(): void;
+  onShake(): void;
 }
 
-export interface CardView {
-  spec: SkillSpec;
-  level: number;
+export interface SkillSlot {
+  id: string;
+  name: string;
+  element: Element;
+  /** 0 = ready, 1 = just cast. */
+  cooldown: number;
+  upgrades: number;
+  maxUpgrades: number;
+}
+
+export interface HudView {
+  wave: number;
+  waveCount: number;
+  xpLevel: number;
+  xpRatio: number;
+  progress: number;
+  elite: number | null;
+  wallHp: number;
+  wallMax: number;
+  skills: readonly SkillSlot[];
 }
 
 export type FloatKind = 'good' | 'bad' | 'info';
+
+const TRACK_NAMES: Record<ArmoryTrackId, string> = { gun: '枪械', wall: '城墙', crit: '暴击' };
+const ELEMENT_NAMES: Record<Element, string> = { physical: '物理', fire: '火', ice: '冰', electric: '电' };
+const SKILL_SHORT: Record<string, string> = { thermobaric: '温压', dry_ice: '干冰', emp: '电磁' };
+const MAX_FLOATERS = 8;
 
 function byTestId<T extends HTMLElement>(root: ParentNode, id: string): T {
   const el = root.querySelector<T>(`[data-testid="${id}"]`);
@@ -27,144 +60,311 @@ function byTestId<T extends HTMLElement>(root: ParentNode, id: string): T {
   return el;
 }
 
-function starsText(stars: number): string {
+export function starsText(stars: number): string {
   return '★'.repeat(stars) + '☆'.repeat(Math.max(0, 3 - stars));
 }
 
-const MAX_FLOATERS = 12;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
 
-/** HTML/CSS layer over the canvas: menu, HUD, upgrade modal, result screen and fallback notice. */
+/** Card level line: affix level, "主动技能" or the upgrade's parent skill. */
+export function cardLevelText(card: Card): string {
+  if (card.kind === 'affix') {
+    return `Lv.${card.level} → ${card.level + 1}`;
+  }
+  return card.kind === 'skill' ? '主动技能' : '技能进阶';
+}
+
+export function cardTagText(card: Card): string {
+  if (card.kind === 'skill') {
+    return `${ELEMENT_NAMES[card.element ?? 'physical']}系 · 自动释放`;
+  }
+  if (card.kind === 'upgrade') {
+    return `${ELEMENT_NAMES[card.element ?? 'physical']}系进阶`;
+  }
+  return card.element ? `${ELEMENT_NAMES[card.element]}附魔 · 枪械词条` : '枪械词条';
+}
+
+/** HTML/CSS layer over the canvas: menu, HUD, modals, result screen and fallback notice. */
 export class Overlay {
-  private readonly el: Record<string, HTMLElement>;
+  private readonly root: HTMLElement;
+  private readonly handlers: OverlayHandlers;
   private readonly cards: HTMLButtonElement[];
-  private lastProgress = -1;
-  private lastElite = -2;
+  private readonly armory: Record<ArmoryTrackId, HTMLButtonElement>;
+  private levelButtons: HTMLButtonElement[] = [];
+  private skillKey = '';
+  private skillEls: { cd: HTMLElement; root: HTMLElement }[] = [];
+  private readonly last: Record<string, string> = {};
 
   constructor(root: HTMLElement, handlers: OverlayHandlers) {
-    const ids = [
-      'menu', 'hud', 'start-btn', 'back-btn', 'menu-level', 'hud-level', 'squad-count', 'webgl-fallback', 'drag-hint',
-      'coins', 'parts', 'menu-stars', 'attack-btn', 'attack-label', 'progress-fill', 'weapon-name', 'elite-bar',
-      'elite-name', 'elite-fill', 'squad-tag', 'floaters', 'damage-flash', 'upgrade-modal', 'result', 'result-title',
-      'result-stars', 'result-distance', 'result-kills', 'result-squad', 'result-rewards', 'retry-btn', 'menu-btn',
-      'mute-btn',
-    ];
-    this.el = Object.fromEntries(ids.map((id) => [id, byTestId(root, id)]));
+    this.root = root;
+    this.handlers = handlers;
     this.cards = [0, 1, 2].map((i) => byTestId<HTMLButtonElement>(root, `upgrade-card-${i}`));
+    this.armory = Object.fromEntries(ARMORY_TRACKS.map((t) => [t, byTestId<HTMLButtonElement>(root, `armory-${t}`)])) as Record<ArmoryTrackId, HTMLButtonElement>;
 
     this.on('start-btn', handlers.onStart);
+    this.on('core-btn', handlers.onCore);
+    this.on('settings-btn', handlers.onOpenSettings);
+    this.on('close-settings-btn', handlers.onCloseSettings);
+    this.on('pause-btn', handlers.onPause);
+    this.on('resume-btn', handlers.onResume);
     this.on('back-btn', handlers.onBack);
     this.on('retry-btn', handlers.onRetry);
+    this.on('next-btn', handlers.onNext);
     this.on('menu-btn', handlers.onMenu);
-    this.on('attack-btn', handlers.onAttack);
     this.on('mute-btn', handlers.onMute);
+    this.on('sound-toggle', handlers.onMute);
+    this.on('shake-toggle', handlers.onShake);
+    for (const t of ARMORY_TRACKS) {
+      this.armory[t].addEventListener('click', () => handlers.onArmory(t));
+    }
     this.cards.forEach((card, i) => card.addEventListener('click', () => handlers.onPick(i)));
+  }
+
+  get(id: string): HTMLElement {
+    return byTestId(this.root, id);
   }
 
   private on(id: string, fn: () => void): void {
     this.get(id).addEventListener('click', () => fn());
   }
 
-  private get(id: string): HTMLElement {
-    const el = this.el[id];
-    if (!el) {
-      throw new Error(`missing UI element ${id}`);
+  /** Writes text only when it changed (the HUD updates every frame). */
+  private text(id: string, value: string): void {
+    if (this.last[id] !== value) {
+      this.last[id] = value;
+      this.get(id).textContent = value;
     }
-    return el;
+  }
+
+  private width(id: string, ratio: number): void {
+    const pct = `${Math.round(Math.min(Math.max(ratio, 0), 1) * 1000) / 10}%`;
+    const key = `w:${id}`;
+    if (this.last[key] !== pct) {
+      this.last[key] = pct;
+      this.get(id).style.width = pct;
+    }
+  }
+
+  buildLevels(chapter: Chapter): void {
+    const list = this.get('level-list');
+    this.levelButtons = chapter.levels.map((level) => {
+      const li = document.createElement('li');
+      const btn = el('button', 'level');
+      btn.type = 'button';
+      btn.dataset.testid = `level-${level.index}`;
+      btn.dataset.level = String(level.index);
+      btn.addEventListener('click', () => this.handlers.onSelectLevel(level.index));
+      li.append(btn);
+      list.append(li);
+      return btn;
+    });
   }
 
   showScreen(screen: Screen): void {
-    const inRun = screen === 'playing' || screen === 'upgrade';
+    const inRun = screen === 'playing' || screen === 'upgrade' || screen === 'paused';
     this.get('menu').hidden = screen !== 'menu';
     this.get('hud').hidden = !inRun;
     this.get('upgrade-modal').hidden = screen !== 'upgrade';
     this.get('result').hidden = screen !== 'result';
-    this.get('squad-tag').hidden = !inRun;
+    this.setSettings(screen === 'paused' ? 'pause' : null);
     document.body.dataset.screen = screen;
-    if (screen !== 'playing' && screen !== 'upgrade') {
+    if (!inRun) {
       this.get('floaters').replaceChildren();
+      this.setCritical(false);
     }
     if (screen === 'playing') {
-      this.get('back-btn').focus({ preventScroll: true });
+      this.get('pause-btn').focus({ preventScroll: true });
     } else if (screen === 'menu') {
       this.get('drag-hint').classList.remove('is-done');
       this.setElite(null);
       this.get('start-btn').focus({ preventScroll: true });
     } else if (screen === 'upgrade') {
       this.cards[0]?.focus({ preventScroll: true });
-    } else {
-      this.get('retry-btn').focus({ preventScroll: true });
+    } else if (screen === 'result') {
+      const next = this.get('next-btn');
+      (next.hidden ? this.get('retry-btn') : next).focus({ preventScroll: true });
     }
   }
 
-  setLevelTitle(title: string): void {
-    this.get('menu-level').textContent = title;
-    this.get('hud-level').textContent = title;
-  }
-
-  setSquadCount(count: number): void {
-    this.get('squad-count').textContent = String(count);
-    this.get('squad-tag').textContent = String(count);
-  }
-
-  setProgress(ratio: number): void {
-    const pct = Math.round(Math.min(Math.max(ratio, 0), 1) * 1000) / 10;
-    if (pct !== this.lastProgress) {
-      this.lastProgress = pct;
-      this.get('progress-fill').style.width = `${pct}%`;
+  /** Settings panel: 'pause' in a run (继续 / 退出关卡), 'menu' from the main menu (关闭), null hides. */
+  setSettings(mode: 'pause' | 'menu' | null): void {
+    this.get('settings-modal').hidden = mode === null;
+    this.get('settings-title').textContent = mode === 'menu' ? '设置' : '暂停';
+    this.get('resume-btn').hidden = mode !== 'pause';
+    this.get('back-btn').hidden = mode !== 'pause';
+    this.get('close-settings-btn').hidden = mode !== 'menu';
+    document.body.dataset.settings = mode === null ? 'closed' : 'open';
+    if (mode === 'pause') {
+      this.get('resume-btn').focus({ preventScroll: true });
+    } else if (mode === 'menu') {
+      this.get('close-settings-btn').focus({ preventScroll: true });
     }
   }
 
-  setWeapon(name: string): void {
-    const chip = this.get('weapon-name');
-    if (chip.textContent !== name) {
-      chip.textContent = name;
-      chip.classList.remove('is-new');
-      void chip.offsetWidth;
-      chip.classList.add('is-new');
+  setMenu(data: GameData, save: SaveData, selected: LevelData): void {
+    this.text('coins', String(save.coins));
+    this.text('blueprints', String(save.blueprints));
+    for (const btn of this.levelButtons) {
+      const index = Number(btn.dataset.level);
+      const entry = data.chapter.levels.find((l) => l.index === index);
+      const shipped = data.levels.has(index);
+      const open = shipped && index <= save.unlocked;
+      btn.disabled = !open;
+      btn.classList.toggle('is-selected', open && index === selected.levelIndex);
+      btn.dataset.state = open ? 'open' : shipped ? 'locked' : 'soon';
+      btn.setAttribute('aria-label', `第 ${index} 关 ${entry?.title ?? ''}`);
+      const stars = levelRecord(save, index)?.bestStars ?? 0;
+      const children: HTMLElement[] = [el('span', 'level__num', String(index))];
+      if (open) {
+        children.push(el('span', 'level__stars', starsText(stars)));
+      } else {
+        const lock = el('img', 'level__lock');
+        lock.src = `${import.meta.env.BASE_URL}assets/ui/icons/icon_lock.png`;
+        lock.alt = '';
+        children.push(lock, el('span', 'level__soon', shipped ? '未解锁' : '即将开放'));
+      }
+      btn.replaceChildren(...children);
     }
-  }
-
-  /** Elite health bar; `null` hides it. */
-  setElite(ratio: number | null, name?: string): void {
-    const bar = this.get('elite-bar');
-    if (ratio === null) {
-      bar.hidden = true;
-      this.lastElite = -2;
-      return;
-    }
-    bar.hidden = false;
-    if (name !== undefined) {
-      this.get('elite-name').textContent = name;
-    }
-    const pct = Math.round(Math.min(Math.max(ratio, 0), 1) * 1000) / 10;
-    if (pct !== this.lastElite) {
-      this.lastElite = pct;
-      this.get('elite-fill').style.width = `${pct}%`;
-    }
-  }
-
-  setSave(save: SaveData, levelIndex: number): void {
-    this.get('coins').textContent = String(save.coins);
-    this.get('parts').textContent = String(save.parts);
-    const stars = levelRecord(save, levelIndex)?.bestStars ?? 0;
+    const stars = levelRecord(save, selected.levelIndex)?.bestStars ?? 0;
+    this.text('menu-level', `第 ${selected.levelIndex} 关 · ${selected.title}`);
     const starsEl = this.get('menu-stars');
     starsEl.textContent = starsText(stars);
     starsEl.dataset.stars = String(stars);
-    const btn = this.get('attack-btn') as HTMLButtonElement;
-    const label = this.get('attack-label');
-    const level = save.upgrades.attack;
-    if (!attackUnlocked(save)) {
-      label.textContent = '攻击力 · 通关后开放';
-      btn.disabled = true;
-    } else if (level >= ATTACK.maxLevel) {
-      label.textContent = `攻击力 Lv.${level} · 已满级`;
-      btn.disabled = true;
-    } else {
-      label.textContent = `攻击力 Lv.${level} → ${level + 1} · ${attackCost(level + 1)} 金币`;
-      btn.disabled = !canBuyAttack(save);
+    this.text('level-featured', `${selected.featured} · ${selected.recommend}`);
+    this.text('hud-level', `第 ${selected.levelIndex} 关`);
+
+    for (const t of ARMORY_TRACKS) {
+      const btn = this.armory[t];
+      const level = save.armory[t];
+      const max = data.combat.armory[t].maxLevel;
+      btn.dataset.level = String(level);
+      if (level >= max) {
+        btn.replaceChildren(el('span', '', `${TRACK_NAMES[t]} Lv.${level}`), el('small', '', '已满级'));
+        btn.disabled = true;
+        continue;
+      }
+      const cost = armoryCost(data.combat, t, level + 1);
+      const price = cost.blueprints > 0 ? `${cost.coins}金 · ${cost.blueprints}图纸` : `${cost.coins}金`;
+      btn.replaceChildren(el('span', '', `${TRACK_NAMES[t]} Lv.${level}`), el('small', '', price));
+      btn.disabled = !canBuyArmory(data.combat, save, t);
     }
-    btn.dataset.level = String(level);
+    const core = activeStartCore(data.combat, save);
+    const cores = unlockedCores(data.combat, save);
+    const coreBtn = this.get('core-btn') as HTMLButtonElement;
+    const coreName = core ? (data.combat.armory.cores.find((c) => c.skill === core)?.name ?? core) : cores.length > 0 ? '不携带' : '通关解锁';
+    coreBtn.textContent = `开局核心：${coreName}`;
+    coreBtn.disabled = cores.length === 0;
+    coreBtn.dataset.core = core ?? '';
     this.setMuted(save.settings.muted);
+    this.setShake(save.settings.shake);
+  }
+
+  pulseArmory(track: ArmoryTrackId): void {
+    const btn = this.armory[track];
+    btn.classList.remove('is-bought');
+    void btn.offsetWidth;
+    btn.classList.add('is-bought');
+  }
+
+  setHud(view: HudView): void {
+    const wave = `波次 ${Math.max(1, view.wave)}/${view.waveCount}`;
+    if (this.last['wave-chip'] !== wave) {
+      this.text('wave-chip', wave);
+      this.pop('wave-chip');
+    }
+    const lv = `Lv.${view.xpLevel}`;
+    if (this.last['xp-level'] !== lv) {
+      const first = this.last['xp-level'] === undefined;
+      this.text('xp-level', lv);
+      if (!first) {
+        this.pop('xp-level');
+      }
+    }
+    this.width('xp-fill', view.xpRatio);
+    this.width('progress-fill', view.progress);
+    this.setElite(view.elite);
+    const ratio = view.wallMax > 0 ? view.wallHp / view.wallMax : 0;
+    this.width('wall-fill', ratio);
+    this.text('wall-hp', `${Math.ceil(view.wallHp)}/${Math.round(view.wallMax)}`);
+    const state = ratio > 0.5 ? 'intact' : ratio > 0.25 ? 'damaged' : 'critical';
+    const bar = this.get('wall-bar');
+    if (bar.dataset.state !== state) {
+      bar.dataset.state = state;
+    }
+    this.setCritical(state === 'critical' && view.wallHp > 0);
+    this.setSkills(view.skills);
+  }
+
+  private pop(id: string): void {
+    const node = this.get(id);
+    node.classList.remove('is-new');
+    void node.offsetWidth;
+    node.classList.add('is-new');
+  }
+
+  private setSkills(skills: readonly SkillSlot[]): void {
+    const key = skills.map((s) => `${s.id}:${s.upgrades}`).join('|');
+    const bar = this.get('skill-bar');
+    if (key !== this.skillKey) {
+      this.skillKey = key;
+      this.skillEls = skills.map((s) => {
+        const root = el('div', `skill skill--${s.element}`);
+        root.dataset.skill = s.id;
+        const cd = el('div', 'skill__cd');
+        root.append(cd, el('span', 'skill__name', SKILL_SHORT[s.id] ?? s.name), el('span', 'skill__pips', '◆'.repeat(s.upgrades) + '◇'.repeat(Math.max(0, s.maxUpgrades - s.upgrades))));
+        return { root, cd };
+      });
+      bar.replaceChildren(...this.skillEls.map((s) => s.root));
+    }
+    skills.forEach((s, i) => {
+      const slot = this.skillEls[i];
+      if (slot) {
+        slot.cd.style.height = `${Math.round(Math.min(Math.max(s.cooldown, 0), 1) * 100)}%`;
+      }
+    });
+  }
+
+  castSkill(id: string): void {
+    const slot = this.skillEls.find((s) => s.root.dataset.skill === id);
+    if (slot) {
+      slot.root.classList.remove('is-cast');
+      void slot.root.offsetWidth;
+      slot.root.classList.add('is-cast');
+    }
+  }
+
+  resetHud(): void {
+    for (const key of Object.keys(this.last)) {
+      if (key !== 'coins' && key !== 'blueprints') {
+        delete this.last[key];
+      }
+    }
+    this.skillKey = '';
+    this.get('skill-bar').replaceChildren();
+    this.get('wall-bar').dataset.state = 'intact';
+  }
+
+  /** Elite health bar; `null` hides it. */
+  setElite(ratio: number | null): void {
+    const bar = this.get('elite-bar');
+    bar.hidden = ratio === null;
+    if (ratio !== null) {
+      this.width('elite-fill', ratio);
+    }
+  }
+
+  setCritical(on: boolean): void {
+    const v = String(on);
+    if (document.body.dataset.critical !== v) {
+      document.body.dataset.critical = v;
+    }
   }
 
   setMuted(muted: boolean): void {
@@ -172,68 +372,77 @@ export class Overlay {
     btn.setAttribute('aria-pressed', String(muted));
     btn.setAttribute('aria-label', muted ? '打开声音' : '静音');
     btn.classList.toggle('is-muted', muted);
+    this.get('sound-toggle').setAttribute('aria-pressed', String(!muted));
   }
 
-  showOffer(cards: readonly CardView[]): void {
+  setShake(shake: boolean): void {
+    this.get('shake-toggle').setAttribute('aria-pressed', String(shake));
+  }
+
+  showOffer(offer: Offer): void {
+    const modal = this.get('upgrade-modal');
+    modal.dataset.source = offer.source;
+    const roulette = offer.source === 'roulette';
+    this.get('upgrade-title').textContent = roulette ? '精英轮盘！' : '升级！选择一项';
+    const sub = this.get('upgrade-sub');
+    sub.hidden = !roulette;
+    sub.textContent = roulette ? `连抽 ${offer.index}/${offer.total}` : '';
     this.cards.forEach((btn, i) => {
-      const card = cards[i];
+      const card = offer.cards[i];
       btn.hidden = !card;
       if (!card) {
         return;
       }
-      const { spec, level } = card;
-      const lv = spec.maxLevel < 0 ? '可重复' : `Lv.${level} → ${level + 1}`;
-      btn.dataset.skill = spec.id;
-      btn.classList.toggle('card--core', spec.core);
+      btn.dataset.card = card.id;
+      btn.dataset.kind = card.kind;
+      btn.dataset.rarity = card.rarity;
+      btn.dataset.element = card.element ?? 'physical';
       btn.replaceChildren(
-        Object.assign(document.createElement('span'), { className: 'card__title', textContent: spec.title }),
-        Object.assign(document.createElement('span'), { className: 'card__blurb', textContent: spec.blurb }),
-        Object.assign(document.createElement('span'), { className: 'card__level', textContent: lv }),
+        el('span', 'card__title', card.title),
+        el('span', 'card__level', cardLevelText(card)),
+        el('span', 'card__blurb', card.blurb),
+        el('span', 'card__tag', cardTagText(card)),
       );
     });
     this.cards[0]?.focus({ preventScroll: true });
   }
 
-  showResult(result: RunResult): void {
+  showResult(result: RunResult, level: LevelData): void {
     const { summary, reward } = result;
     const win = summary.outcome === 'win';
-    const title = this.get('result-title');
-    title.textContent = win ? '胜利！' : '失败';
+    this.get('result-title').textContent = win ? '防线守住了！' : '防线失守';
     this.get('result').dataset.outcome = summary.outcome;
     const stars = this.get('result-stars');
     stars.textContent = starsText(reward.stars);
     stars.dataset.stars = String(reward.stars);
-    this.get('result-distance').textContent = `${Math.floor(summary.distance)} 米`;
+    this.get('result-waves').textContent = `${summary.wavesReached}/${summary.waveCount}`;
     this.get('result-kills').textContent = String(summary.kills);
-    this.get('result-squad').textContent = String(summary.squadCount);
+    this.get('result-wall').textContent = `${Math.round((summary.wallMax > 0 ? summary.wallHp / summary.wallMax : 0) * 100)}%`;
     const rows: string[] = [`金币 +${reward.coins}`];
-    if (reward.parts > 0) {
-      rows.push(`零件 +${reward.parts}（首通）`);
+    if (reward.firstClear) {
+      rows.push(`首通奖励：金币 +${reward.firstClearCoins}`);
     }
-    if (reward.chestCoins > 0 || reward.chestParts > 0) {
-      rows.push(`三星宝箱：金币 +${reward.chestCoins}，零件 +${reward.chestParts}`);
+    if (reward.blueprints > 0) {
+      rows.push(`图纸 +${reward.blueprints}`);
     }
-    this.get('result-rewards').replaceChildren(...rows.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+    if (!win) {
+      rows.push(`按进度结算 · 第 ${level.levelIndex} 关 ${level.title}`);
+    }
+    this.get('result-rewards').replaceChildren(...rows.map((text) => el('li', '', text)));
+    this.get('next-btn').hidden = result.nextLevel === null;
   }
 
-  /** Short floating text near a screen point (gate results, losses). */
+  /** Big floating text near a screen point (wave banners, shockwave, repair). */
   floatText(text: string, kind: FloatKind, x: number, y: number): void {
     const layer = this.get('floaters');
     while (layer.childElementCount >= MAX_FLOATERS) {
       layer.firstElementChild?.remove();
     }
-    const el = document.createElement('span');
-    el.className = `floater floater--${kind}`;
-    el.textContent = text;
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    el.addEventListener('animationend', () => el.remove(), { once: true });
-    layer.append(el);
-  }
-
-  setSquadTag(x: number, y: number): void {
-    const tag = this.get('squad-tag');
-    tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    const node = el('span', `floater floater--${kind}`, text);
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+    node.addEventListener('animationend', () => node.remove(), { once: true });
+    layer.append(node);
   }
 
   flashDamage(): void {
@@ -241,9 +450,13 @@ export class Overlay {
     flash.classList.remove('is-on');
     void flash.offsetWidth;
     flash.classList.add('is-on');
+    const bar = this.get('wall-bar');
+    bar.classList.remove('is-hit');
+    void bar.offsetWidth;
+    bar.classList.add('is-hit');
   }
 
-  /** Fades the "drag to move" hint after the first real drag. */
+  /** Fades the drag hint after the first real drag. */
   dismissDragHint(): void {
     this.get('drag-hint').classList.add('is-done');
   }

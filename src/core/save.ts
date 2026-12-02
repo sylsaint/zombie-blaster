@@ -1,34 +1,51 @@
+import type { CombatConfig } from './config';
 import type { LevelRecord, Reward } from './rewards';
+import type { MetaBonus } from './sim';
 
 /**
- * Versioned save game. Pure (de)serialisation and validation only; the browser adapter in
- * src/storage/ owns the actual localStorage access.
+ * Versioned save game. Pure (de)serialisation, validation and armory maths only; the browser
+ * adapter in src/storage/ owns the actual localStorage access.
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_KEY = 'zombie-blaster.save';
+export const CHAPTER_LEVELS = 6;
 
-/** progression.md: attack +8% damage per level, 30 levels. */
-export const ATTACK = { perLevel: 0.08, maxLevel: 30, baseCost: 50, growth: 1.25 } as const;
+export const ARMORY_TRACKS = ['gun', 'wall', 'crit'] as const;
+export type ArmoryTrackId = (typeof ARMORY_TRACKS)[number];
 
 export interface SaveData {
   version: number;
   coins: number;
-  parts: number;
-  /** Highest level index the player may start. */
+  blueprints: number;
+  /** Highest level index the player has unlocked (1–6). */
   unlocked: number;
+  /** Level last picked on the menu. */
+  selectedLevel: number;
   levels: Record<string, LevelRecord>;
-  upgrades: { attack: number };
-  settings: { muted: boolean };
+  armory: Record<ArmoryTrackId, number>;
+  /** 开局核心: skill learned at 0 s, or null. */
+  startCore: string | null;
+  settings: { muted: boolean; shake: boolean };
 }
 
 export interface LoadedSave {
   data: SaveData;
-  /** True when stored data existed but was unreadable and defaults were used instead. */
+  /** True when stored data existed but was unreadable and defaults (or a migration) were used. */
   recovered: boolean;
 }
 
 export function defaultSave(): SaveData {
-  return { version: SAVE_VERSION, coins: 0, parts: 0, unlocked: 1, levels: {}, upgrades: { attack: 0 }, settings: { muted: false } };
+  return {
+    version: SAVE_VERSION,
+    coins: 0,
+    blueprints: 0,
+    unlocked: 1,
+    selectedLevel: 1,
+    levels: {},
+    armory: { gun: 0, wall: 0, crit: 0 },
+    startCore: null,
+    settings: { muted: false, shake: true },
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -40,16 +57,17 @@ function int(value: unknown, min: number, max: number): number | null {
 }
 
 const MAX_CURRENCY = 1_000_000_000;
+const MAX_ARMORY = 100;
 
 function parseRecord(value: unknown): LevelRecord | null {
   if (!isRecord(value)) {
     return null;
   }
   const bestStars = int(value.bestStars, 0, 3);
-  if (typeof value.cleared !== 'boolean' || bestStars === null || typeof value.threeStarChest !== 'boolean') {
+  if (typeof value.cleared !== 'boolean' || bestStars === null) {
     return null;
   }
-  return { cleared: value.cleared, bestStars, threeStarChest: value.threeStarChest };
+  return { cleared: value.cleared, bestStars };
 }
 
 /** Strict validation: any malformed field rejects the whole save rather than half-trusting it. */
@@ -58,27 +76,54 @@ export function validateSave(value: unknown): SaveData | null {
     return null;
   }
   const coins = int(value.coins, 0, MAX_CURRENCY);
-  const parts = int(value.parts, 0, MAX_CURRENCY);
-  const unlocked = int(value.unlocked, 1, 999);
-  if (coins === null || parts === null || unlocked === null) {
+  const blueprints = int(value.blueprints, 0, MAX_CURRENCY);
+  const unlocked = int(value.unlocked, 1, CHAPTER_LEVELS);
+  const selectedLevel = int(value.selectedLevel, 1, CHAPTER_LEVELS);
+  if (coins === null || blueprints === null || unlocked === null || selectedLevel === null) {
     return null;
   }
-  if (!isRecord(value.levels) || !isRecord(value.upgrades) || !isRecord(value.settings)) {
+  if (!isRecord(value.levels) || !isRecord(value.armory) || !isRecord(value.settings)) {
     return null;
   }
-  const attack = int(value.upgrades.attack, 0, ATTACK.maxLevel);
-  if (attack === null || typeof value.settings.muted !== 'boolean') {
+  const armory = { gun: 0, wall: 0, crit: 0 };
+  for (const track of ARMORY_TRACKS) {
+    const level = int(value.armory[track], 0, MAX_ARMORY);
+    if (level === null) {
+      return null;
+    }
+    armory[track] = level;
+  }
+  const { muted, shake } = value.settings;
+  if (typeof muted !== 'boolean' || typeof shake !== 'boolean') {
+    return null;
+  }
+  const startCore = value.startCore;
+  if (startCore !== null && (typeof startCore !== 'string' || !/^[a-z_]{1,32}$/.test(startCore))) {
     return null;
   }
   const levels: Record<string, LevelRecord> = {};
   for (const [key, raw] of Object.entries(value.levels)) {
     const record = parseRecord(raw);
-    if (!/^[1-9]\d{0,2}$/.test(key) || !record) {
+    if (!/^[1-6]$/.test(key) || !record) {
       return null;
     }
     levels[key] = record;
   }
-  return { version: SAVE_VERSION, coins, parts, unlocked, levels, upgrades: { attack }, settings: { muted: value.settings.muted } };
+  return { version: SAVE_VERSION, coins, blueprints, unlocked, selectedLevel, levels, armory, startCore, settings: { muted, shake } };
+}
+
+/** v1 (squad runner) saves keep their coins and mute setting; everything else restarts. */
+function migrate(value: unknown): SaveData | null {
+  if (!isRecord(value) || value.version !== 1) {
+    return null;
+  }
+  const coins = int(value.coins, 0, MAX_CURRENCY);
+  const muted = isRecord(value.settings) ? value.settings.muted : undefined;
+  if (coins === null || typeof muted !== 'boolean') {
+    return null;
+  }
+  const save = defaultSave();
+  return { ...save, coins, settings: { ...save.settings, muted } };
 }
 
 /** Parses the stored string. Missing data gives defaults; corrupt data gives defaults with `recovered: true`. */
@@ -93,7 +138,11 @@ export function parseSave(stored: string | null | undefined): LoadedSave {
     return { data: defaultSave(), recovered: true };
   }
   const data = validateSave(raw);
-  return data ? { data, recovered: false } : { data: defaultSave(), recovered: true };
+  if (data) {
+    return { data, recovered: false };
+  }
+  const migrated = migrate(raw);
+  return migrated ? { data: migrated, recovered: true } : { data: defaultSave(), recovered: true };
 }
 
 export function serializeSave(data: SaveData): string {
@@ -104,53 +153,90 @@ export function levelRecord(data: SaveData, levelIndex: number): LevelRecord | u
   return data.levels[String(levelIndex)];
 }
 
-/** Applies a settled reward. Returns a new save; the input is untouched. */
-export function applyReward(data: SaveData, levelIndex: number, reward: Reward, won: boolean, levelCount: number): SaveData {
+/** Applies a settled reward. A win unlocks the next level (AC-RW-03). Returns a new save. */
+export function applyReward(data: SaveData, levelIndex: number, reward: Reward, won: boolean): SaveData {
   const key = String(levelIndex);
-  const prev = data.levels[key] ?? { cleared: false, bestStars: 0, threeStarChest: false };
-  const record: LevelRecord = won
-    ? {
-        cleared: true,
-        bestStars: Math.max(prev.bestStars, reward.stars),
-        threeStarChest: prev.threeStarChest || reward.chestCoins > 0 || reward.chestParts > 0,
-      }
-    : prev;
+  const prev = data.levels[key] ?? { cleared: false, bestStars: 0 };
+  const record: LevelRecord = won ? { cleared: true, bestStars: Math.max(prev.bestStars, reward.stars) } : prev;
   return {
     ...data,
-    coins: Math.min(data.coins + reward.coins + reward.chestCoins, MAX_CURRENCY),
-    parts: Math.min(data.parts + reward.parts + reward.chestParts, MAX_CURRENCY),
-    unlocked: won ? Math.max(data.unlocked, Math.min(levelIndex + 1, levelCount)) : data.unlocked,
+    coins: Math.min(data.coins + reward.coins, MAX_CURRENCY),
+    blueprints: Math.min(data.blueprints + reward.blueprints, MAX_CURRENCY),
+    unlocked: won ? Math.max(data.unlocked, Math.min(levelIndex + 1, CHAPTER_LEVELS)) : data.unlocked,
     levels: { ...data.levels, [key]: record },
   };
 }
 
-/** Coin cost of attack level k (1-based): 50 × 1.25^(k−1), rounded down to a multiple of 10. */
-export function attackCost(k: number): number {
-  const raw = ATTACK.baseCost * ATTACK.growth ** (Math.max(1, Math.floor(k)) - 1);
-  return Math.floor(raw / 10) * 10;
+// ---- Armory (progression.md §3) ----
+
+/** Coin cost of armory level `k` (1-based): floor(base × growth^(k−1) / 10) × 10. */
+export function armoryCost(config: CombatConfig, track: ArmoryTrackId, k: number): { coins: number; blueprints: number } {
+  const t = config.armory[track];
+  const level = Math.max(1, Math.floor(k));
+  const coins = Math.floor((t.baseCost * t.growth ** (level - 1)) / 10) * 10;
+  const blueprints = track === 'gun' ? config.armory.gun.blueprintsPerLevel * level : 0;
+  return { coins, blueprints };
 }
 
-export function attackDamageBonus(data: SaveData): number {
-  return data.upgrades.attack * ATTACK.perLevel;
+export function canBuyArmory(config: CombatConfig, data: SaveData, track: ArmoryTrackId): boolean {
+  const level = data.armory[track];
+  if (level >= config.armory[track].maxLevel) {
+    return false;
+  }
+  const cost = armoryCost(config, track, level + 1);
+  return data.coins >= cost.coins && data.blueprints >= cost.blueprints;
 }
 
-/** M1 opens the attack upgrade after the first clear of level 1. */
-export function attackUnlocked(data: SaveData): boolean {
-  return data.levels['1']?.cleared === true;
-}
-
-export function canBuyAttack(data: SaveData): boolean {
-  return attackUnlocked(data) && data.upgrades.attack < ATTACK.maxLevel && data.coins >= attackCost(data.upgrades.attack + 1);
-}
-
-export function buyAttack(data: SaveData): SaveData | null {
-  if (!canBuyAttack(data)) {
+export function buyArmory(config: CombatConfig, data: SaveData, track: ArmoryTrackId): SaveData | null {
+  if (!canBuyArmory(config, data, track)) {
     return null;
   }
-  const cost = attackCost(data.upgrades.attack + 1);
-  return { ...data, coins: data.coins - cost, upgrades: { attack: data.upgrades.attack + 1 } };
+  const cost = armoryCost(config, track, data.armory[track] + 1);
+  return {
+    ...data,
+    coins: data.coins - cost.coins,
+    blueprints: data.blueprints - cost.blueprints,
+    armory: { ...data.armory, [track]: data.armory[track] + 1 },
+  };
 }
 
-export function withMuted(data: SaveData, muted: boolean): SaveData {
-  return { ...data, settings: { ...data.settings, muted } };
+/** Run bonuses from the armory; applied from the next run on. */
+export function metaBonus(config: CombatConfig, data: SaveData): MetaBonus {
+  const a = config.armory;
+  const gun = Math.min(data.armory.gun, a.gun.maxLevel);
+  const wall = Math.min(data.armory.wall, a.wall.maxLevel);
+  const crit = Math.min(data.armory.crit, a.crit.maxLevel);
+  return {
+    gunDamage: gun * a.gun.perLevel,
+    wallHp: wall * a.wall.perLevel,
+    wallArmor: wall * a.wall.armorPerLevel,
+    critChance: crit * a.crit.perLevel,
+    critDamage: crit * a.crit.critDamagePerLevel,
+  };
+}
+
+/** Opening cores unlocked by clearing their level. */
+export function unlockedCores(config: CombatConfig, data: SaveData): string[] {
+  return config.armory.cores.filter((c) => data.levels[String(c.unlockLevel)]?.cleared === true).map((c) => c.skill);
+}
+
+/** Cycles none → first unlocked core → … → none. */
+export function nextStartCore(config: CombatConfig, data: SaveData): SaveData {
+  const cores = unlockedCores(config, data);
+  const order: (string | null)[] = [null, ...cores];
+  const i = order.indexOf(data.startCore);
+  return { ...data, startCore: order[(i + 1) % order.length] ?? null };
+}
+
+/** The start core actually used: ignored when it is no longer unlocked. */
+export function activeStartCore(config: CombatConfig, data: SaveData): string | null {
+  return data.startCore !== null && unlockedCores(config, data).includes(data.startCore) ? data.startCore : null;
+}
+
+export function withSettings(data: SaveData, settings: Partial<SaveData['settings']>): SaveData {
+  return { ...data, settings: { ...data.settings, ...settings } };
+}
+
+export function withSelectedLevel(data: SaveData, level: number): SaveData {
+  return { ...data, selectedLevel: Math.min(Math.max(Math.floor(level), 1), CHAPTER_LEVELS) };
 }

@@ -1,70 +1,96 @@
+import { drawOffer, type Card } from './cards';
+import { getLevel, isPlayable, type GameData } from './data';
 import type { LevelData } from './level';
 import { computeReward, type Outcome, type Reward, type RunSummary } from './rewards';
 import { Rng } from './rng';
-import { applyReward, attackDamageBonus, buyAttack, defaultSave, levelRecord, withMuted, type SaveData } from './save';
-import { Run, type RunEvent } from './sim';
-import type { SkillId } from './skills';
-import { applyDrag, SQUAD } from './squad';
-import { drawOffer } from './upgrades';
+import {
+  activeStartCore,
+  applyReward,
+  buyArmory,
+  defaultSave,
+  levelRecord,
+  metaBonus,
+  nextStartCore,
+  withSelectedLevel,
+  withSettings,
+  type ArmoryTrackId,
+  type SaveData,
+} from './save';
+import { Run, type OfferSource, type RunEvent } from './sim';
 
-export type Screen = 'menu' | 'playing' | 'upgrade' | 'result';
+export type Screen = 'menu' | 'playing' | 'upgrade' | 'paused' | 'result';
 
 export interface RunResult {
   summary: RunSummary;
   reward: Reward;
+  /** Level that unlocked with this win and can be played now, or null. */
+  nextLevel: number | null;
+}
+
+export interface Offer {
+  source: OfferSource;
+  cards: Card[];
+  /** For roulette offers: which pick of the chain this is (1-based) and the chain length. */
+  index: number;
+  total: number;
 }
 
 export type GameEvent =
   | { type: 'screen'; from: Screen; to: Screen }
-  | { type: 'squad'; count: number }
   | { type: 'run'; event: RunEvent }
-  | { type: 'offer'; cards: SkillId[] }
-  | { type: 'picked'; card: SkillId }
+  | { type: 'offer'; offer: Offer }
+  | { type: 'picked'; card: Card }
   | { type: 'result'; result: RunResult }
+  | { type: 'level'; level: LevelData }
   | { type: 'save'; save: SaveData };
 
 export type GameListener = (event: GameEvent) => void;
 
-/** Longest frame step the simulation accepts, so a backgrounded tab cannot jump the squad. */
+/** Longest frame step the simulation accepts, so a backgrounded tab cannot jump the battle. */
 export const MAX_STEP = 0.1;
-/** feel.md: the game clock eases to 0 over 0.15 s before the upgrade cards pop. */
+/** AC-SK-02: the game clock eases to 0 within 0.15 s before the level-up cards pop. */
 export const OFFER_SLOWDOWN = 0.15;
+/** AC-DL-01: the result screen follows a decided run within 1 s (here 0.6 s, so the last blast reads). */
+export const RESULT_DELAY = 0.6;
 
 export interface GameOptions {
-  startCount?: number;
   save?: SaveData;
   /** Seed for the first run; each later run derives a fresh seed from it. */
   seed?: number;
-  levelCount?: number;
 }
 
 /**
- * Session state machine: menu → playing ⇄ upgrade → result → (retry | menu).
+ * Session state machine: menu → playing ⇄ (upgrade | paused) → result → (retry | next | menu).
  * Pure logic: no rendering, DOM or timers. The host calls `update(dt)` every frame.
  */
 export class Game {
   private _screen: Screen = 'menu';
   private _run: Run;
   private _save: SaveData;
+  private _level: LevelData;
   private _elapsed = 0;
-  private _paused = false;
-  private _offer: SkillId[] | null = null;
+  private _hidden = false;
+  private _offer: Offer | null = null;
   private _offersShown = 0;
   private _result: RunResult | null = null;
   private slowdown = -1;
+  private hitStop = 0;
+  private endT = -1;
+  private rouletteLeft = 0;
+  private rouletteTotal = 0;
   private readonly seeds: Rng;
   private readonly offerRng: Rng;
   private readonly listeners = new Set<GameListener>();
-  private readonly levelCount: number;
 
   constructor(
-    readonly level: LevelData,
-    private readonly opts: GameOptions = {},
+    readonly data: GameData,
+    opts: GameOptions = {},
   ) {
     this._save = opts.save ?? defaultSave();
     this.seeds = new Rng(opts.seed ?? 0x5eed);
     this.offerRng = new Rng((opts.seed ?? 0x5eed) ^ 0x9e3779b9);
-    this.levelCount = opts.levelCount ?? 3;
+    const selected = this._save.selectedLevel;
+    this._level = getLevel(data, isPlayable(data, selected) && selected <= this._save.unlocked ? selected : 1);
     this._run = this.newRun();
   }
 
@@ -76,25 +102,12 @@ export class Game {
     return this._run;
   }
 
+  get level(): LevelData {
+    return this._level;
+  }
+
   get save(): SaveData {
     return this._save;
-  }
-
-  get squadX(): number {
-    return this._run.squadX;
-  }
-
-  get targetX(): number {
-    return this._run.targetX;
-  }
-
-  get squadCount(): number {
-    return this._run.count;
-  }
-
-  /** Metres travelled in the current run. */
-  get distance(): number {
-    return this._run.distance;
   }
 
   /** Seconds since the current screen was entered. */
@@ -102,12 +115,12 @@ export class Game {
     return this._elapsed;
   }
 
-  get paused(): boolean {
-    return this._paused;
+  /** Visibility pause (tab hidden): no time passes at all. */
+  get hidden(): boolean {
+    return this._hidden;
   }
 
-  /** Cards on the open upgrade modal, or null. */
-  get offer(): readonly SkillId[] | null {
+  get offer(): Offer | null {
     return this._offer;
   }
 
@@ -123,9 +136,14 @@ export class Game {
     return this._result?.summary.outcome ?? null;
   }
 
-  /** Simulation speed: 1 normally, easing to 0 while the upgrade modal is about to open. */
+  /** True while an elite-death / shockwave hit-stop holds the simulation (UI and shake keep running). */
+  get hitStopping(): boolean {
+    return this.hitStop > 0;
+  }
+
+  /** Simulation speed: 1 normally, 0 during hit-stop and modals, easing 1 → 0 before a level-up. */
   get timeScale(): number {
-    if (this._screen === 'upgrade') {
+    if (this._screen !== 'playing' || this.hitStop > 0) {
       return 0;
     }
     return this.slowdown >= 0 ? Math.max(0, 1 - this.slowdown / OFFER_SLOWDOWN) : 1;
@@ -136,7 +154,27 @@ export class Game {
     return () => this.listeners.delete(listener);
   }
 
-  /** menu → playing. Starts a fresh run. Returns false if not on the menu. */
+  /** Whether `index` can be started: shipped in this build and unlocked by the save. */
+  canPlay(index: number): boolean {
+    return isPlayable(this.data, index) && index <= this._save.unlocked;
+  }
+
+  selectLevel(index: number): boolean {
+    if (this._screen !== 'menu' || !this.canPlay(index)) {
+      return false;
+    }
+    if (index !== this._level.levelIndex) {
+      this._level = getLevel(this.data, index);
+      this._run = this.newRun();
+      this.emit({ type: 'level', level: this._level });
+    }
+    if (this._save.selectedLevel !== index) {
+      this.setSave(withSelectedLevel(this._save, index));
+    }
+    return true;
+  }
+
+  /** menu → playing with a fresh run of the selected level. */
   start(): boolean {
     if (this._screen !== 'menu') {
       return false;
@@ -146,7 +184,7 @@ export class Game {
     return true;
   }
 
-  /** result → playing with a fresh run. */
+  /** result → playing with a fresh run of the same level. */
   retry(): boolean {
     if (this._screen !== 'result') {
       return false;
@@ -156,7 +194,21 @@ export class Game {
     return true;
   }
 
-  /** playing / upgrade / result → menu. An unfinished run is abandoned without rewards. */
+  /** result → playing on the level this win unlocked. */
+  next(): boolean {
+    const nextLevel = this._result?.nextLevel ?? null;
+    if (this._screen !== 'result' || nextLevel === null || !this.canPlay(nextLevel)) {
+      return false;
+    }
+    this._level = getLevel(this.data, nextLevel);
+    this.setSave(withSelectedLevel(this._save, nextLevel));
+    this.emit({ type: 'level', level: this._level });
+    this.resetRun();
+    this.setScreen('playing');
+    return true;
+  }
+
+  /** Any screen → menu. An unfinished run is abandoned without rewards. */
   backToMenu(): boolean {
     if (this._screen === 'menu') {
       return false;
@@ -166,39 +218,61 @@ export class Game {
     return true;
   }
 
-  /** Horizontal drag in screen pixels. Ignored outside of `playing`. */
-  drag(screenDx: number, viewportWidth: number): void {
+  /** playing → paused (the pause / settings panel). */
+  openPause(): boolean {
     if (this._screen !== 'playing') {
-      return;
+      return false;
     }
-    this._run.setTarget(applyDrag(this._run.targetX, screenDx, viewportWidth, this._run.count));
+    this._run.clearAim();
+    this.setScreen('paused');
+    return true;
   }
 
-  /** Visibility pause: no simulation time passes until `resume()`. */
+  closePause(): boolean {
+    if (this._screen !== 'paused') {
+      return false;
+    }
+    this.setScreen('playing');
+    return true;
+  }
+
+  /** Tab hidden (visibilitychange): freezes everything until `resume()`. */
   pause(): void {
-    this._paused = true;
+    this._hidden = true;
   }
 
   resume(): void {
-    this._paused = false;
+    this._hidden = false;
+  }
+
+  /** Press-and-drag focus fire at a battlefield point (AC-DL-02). Ignored outside `playing`. */
+  aimAt(x: number, z: number): boolean {
+    if (this._screen !== 'playing') {
+      return false;
+    }
+    this._run.setAim(x, z);
+    return true;
+  }
+
+  /** Releasing the finger returns the gun to auto-aim. */
+  releaseAim(): void {
+    this._run.clearAim();
   }
 
   pickUpgrade(index: number): boolean {
-    const card = this._offer?.[index];
-    if (this._screen !== 'upgrade' || !card) {
+    const offer = this._offer;
+    const card = offer?.cards[index];
+    if (this._screen !== 'upgrade' || !offer || !card) {
       return false;
     }
-    const before = this._run.count;
-    this._run.applySkill(card);
-    this._run.pendingOffers = Math.max(0, this._run.pendingOffers - 1);
+    this._run.applyCard(card.id);
+    this._run.pending.shift();
+    if (offer.source === 'roulette') {
+      this.rouletteLeft = Math.max(0, this.rouletteLeft - 1);
+    }
     this._offer = null;
     this.emit({ type: 'picked', card });
-    if (this._run.count !== before) {
-      this.emit({ type: 'squad', count: this._run.count });
-    }
-    if (this._run.pendingOffers > 0) {
-      this.openOffer();
-    } else {
+    if (!this.openOffer()) {
       this.slowdown = -1;
       this.setScreen('playing');
     }
@@ -207,51 +281,66 @@ export class Game {
 
   update(dt: number): void {
     const step = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), MAX_STEP);
-    if (this._paused) {
+    if (this._hidden) {
       return;
     }
     this._elapsed += step;
     if (this._screen !== 'playing') {
       return;
     }
-    if (this.slowdown < 0 && this._run.pendingOffers > 0) {
+    if (this.endT >= 0) {
+      this.endT += step;
+      if (this.endT >= RESULT_DELAY) {
+        this.finish();
+      }
+      return;
+    }
+    if (this.hitStop > 0) {
+      this.hitStop = Math.max(0, this.hitStop - step);
+      return;
+    }
+    if (this.slowdown < 0 && this._run.pending.length > 0) {
       this.slowdown = 0;
     }
     let simDt = step;
     if (this.slowdown >= 0) {
-      const t0 = this.slowdown;
-      const t1 = Math.min(t0 + step, OFFER_SLOWDOWN);
+      const t0 = Math.min(this.slowdown, OFFER_SLOWDOWN);
+      const t1 = Math.min(this.slowdown + step, OFFER_SLOWDOWN);
       // Integral of the linear 1 → 0 ramp over [t0, t1].
       simDt = t1 - t0 - (t1 * t1 - t0 * t0) / (2 * OFFER_SLOWDOWN);
-      this.slowdown = t0 + step;
+      this.slowdown += step;
     }
-    const before = this._run.count;
     this._run.advance(simDt);
     this.drainRunEvents();
-    if (this._run.count !== before) {
-      this.emit({ type: 'squad', count: this._run.count });
-    }
     if (this._run.outcome !== null) {
-      this.finish();
+      this.endT = 0;
+      this.slowdown = -1;
       return;
     }
-    if (this.slowdown >= OFFER_SLOWDOWN) {
-      this.openOffer();
+    if (this.slowdown >= OFFER_SLOWDOWN && !this.openOffer()) {
+      this.slowdown = -1;
     }
   }
 
-  setSquadCount(count: number): void {
-    const before = this._run.count;
-    this._run.setCount(Math.min(Math.max(Math.floor(count), 0), SQUAD.logicCap));
-    if (this._run.count !== before) {
-      this.emit({ type: 'squad', count: this._run.count });
+  buyArmory(track: ArmoryTrackId): boolean {
+    if (this._screen !== 'menu') {
+      return false;
     }
-  }
-
-  /** Spends coins on the next attack level. Returns false when not affordable or not unlocked. */
-  buyAttack(): boolean {
-    const next = buyAttack(this._save);
+    const next = buyArmory(this.data.combat, this._save, track);
     if (!next) {
+      return false;
+    }
+    this.setSave(next);
+    this._run = this.newRun();
+    return true;
+  }
+
+  cycleStartCore(): boolean {
+    if (this._screen !== 'menu') {
+      return false;
+    }
+    const next = nextStartCore(this.data.combat, this._save);
+    if (next.startCore === this._save.startCore) {
       return false;
     }
     this.setSave(next);
@@ -260,7 +349,13 @@ export class Game {
 
   setMuted(muted: boolean): void {
     if (this._save.settings.muted !== muted) {
-      this.setSave(withMuted(this._save, muted));
+      this.setSave(withSettings(this._save, { muted }));
+    }
+  }
+
+  setShake(shake: boolean): void {
+    if (this._save.settings.shake !== shake) {
+      this.setSave(withSettings(this._save, { shake }));
     }
   }
 
@@ -269,22 +364,48 @@ export class Game {
     this.emit({ type: 'save', save });
   }
 
-  private openOffer(): void {
-    this._offer = drawOffer(this.offerRng, this._run.skills, this._offersShown === 0);
-    this._offersShown++;
-    if (this._screen !== 'upgrade') {
-      this.setScreen('upgrade');
+  /** Opens the next queued offer. Returns false when nothing (offerable) is queued. */
+  private openOffer(): boolean {
+    const pending = this._run.pending;
+    while (pending.length > 0) {
+      const source = pending[0] as OfferSource;
+      const cards = drawOffer(this.offerRng, this.data, this._run, this._offersShown === 0);
+      if (cards.length === 0) {
+        pending.shift();
+        continue;
+      }
+      if (source === 'roulette' && this.rouletteLeft === 0) {
+        let n = 0;
+        while (pending[n] === 'roulette') {
+          n++;
+        }
+        this.rouletteTotal = n;
+        this.rouletteLeft = n;
+      }
+      const index = source === 'roulette' ? this.rouletteTotal - this.rouletteLeft + 1 : 1;
+      this._offer = { source, cards, index, total: source === 'roulette' ? this.rouletteTotal : 1 };
+      this._offersShown++;
+      if (this._screen !== 'upgrade') {
+        this.setScreen('upgrade');
+      }
+      this.emit({ type: 'offer', offer: this._offer });
+      return true;
     }
-    this.emit({ type: 'offer', cards: [...this._offer] });
+    return false;
   }
 
   private finish(): void {
+    this.endT = -1;
     const summary = this._run.summary();
-    const reward = computeReward(this.level, summary, levelRecord(this._save, this.level.levelIndex));
-    this._result = { summary, reward };
+    const level = this._level;
+    const reward = computeReward(this.data.combat.rewards, level, summary, levelRecord(this._save, level.levelIndex));
+    const won = summary.outcome === 'win';
+    this.setSave(applyReward(this._save, level.levelIndex, reward, won));
+    const candidate = level.levelIndex + 1;
+    const nextLevel = won && this.canPlay(candidate) ? candidate : null;
+    this._result = { summary, reward, nextLevel };
     this._offer = null;
     this.slowdown = -1;
-    this.setSave(applyReward(this._save, this.level.levelIndex, reward, summary.outcome === 'win', this.levelCount));
     this.setScreen('result');
     this.emit({ type: 'result', result: this._result });
   }
@@ -292,29 +413,33 @@ export class Game {
   private drainRunEvents(): void {
     const events = this._run.events.splice(0);
     for (const event of events) {
+      if (event.type === 'hitStop') {
+        this.hitStop = Math.max(this.hitStop, event.seconds);
+      }
       this.emit({ type: 'run', event });
     }
   }
 
   private newRun(): Run {
-    return new Run(this.level, {
+    const combat = this.data.combat;
+    return new Run(this.data, this._level, {
       seed: Math.floor(this.seeds.next() * 2 ** 31),
-      startCount: this.opts.startCount ?? SQUAD.startCount,
-      damageBonus: attackDamageBonus(this._save),
+      meta: metaBonus(combat, this._save),
+      startSkill: activeStartCore(combat, this._save),
     });
   }
 
   private resetRun(): void {
-    const before = this._run.count;
     this._run = this.newRun();
     this._elapsed = 0;
     this._offer = null;
     this._offersShown = 0;
     this._result = null;
     this.slowdown = -1;
-    if (this._run.count !== before) {
-      this.emit({ type: 'squad', count: this._run.count });
-    }
+    this.hitStop = 0;
+    this.endT = -1;
+    this.rouletteLeft = 0;
+    this.rouletteTotal = 0;
   }
 
   private setScreen(to: Screen): void {

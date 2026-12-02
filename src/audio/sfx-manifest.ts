@@ -24,6 +24,7 @@ export const SFX = {
   volley: cue(['sfx_volley_loop'], 1, 0.5, 0.25),
   hit: cue(['sfx_hit_flesh_01', 'sfx_hit_flesh_02', 'sfx_hit_flesh_03'], 6, 0.035, 0.26),
   hitMetal: cue(['sfx_hit_metal_01', 'sfx_hit_metal_02'], 4, 0.06, 0.3),
+  iceCrack: cue(['sfx_hit_metal_02'], 3, 0.08, 0.42),
   die: cue(['sfx_zombie_die_01', 'sfx_zombie_die_02', 'sfx_zombie_die_03'], 6, 0.04, 0.34),
   groan: cue(['sfx_zombie_groan_01', 'sfx_zombie_groan_02'], 2, 1.5, 0.3),
   explosionS: cue(['sfx_explosion_s'], 3, 0.08, 0.45),

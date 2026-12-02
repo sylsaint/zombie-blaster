@@ -1,0 +1,83 @@
+[
+  {
+    "id": "burst",
+    "name": "枪械连发",
+    "rarity": "purple",
+    "max_level": 3,
+    "requires": null,
+    "blurb": "每次射击额外连射 +1 发",
+    "params": { "extra_shots": 1, "gap": 0.06 }
+  },
+  {
+    "id": "volley",
+    "name": "枪械齐射",
+    "rarity": "purple",
+    "max_level": 3,
+    "requires": null,
+    "blurb": "弹道数量 +1，扇形 8° 铺开",
+    "params": { "extra_bullets": 1, "spread_deg": 8 }
+  },
+  {
+    "id": "power",
+    "name": "火力强化",
+    "rarity": "blue",
+    "max_level": 5,
+    "requires": null,
+    "blurb": "枪械伤害 +60%",
+    "params": { "damage_bonus": 0.6 }
+  },
+  {
+    "id": "pierce",
+    "name": "穿甲弹",
+    "rarity": "purple",
+    "max_level": 3,
+    "requires": null,
+    "blurb": "子弹穿透数 +1",
+    "params": { "pierce": 1 }
+  },
+  {
+    "id": "split",
+    "name": "次级分裂弹",
+    "rarity": "gold",
+    "max_level": 2,
+    "requires": null,
+    "blurb": "命中后分裂 2 发次级子弹（50% 伤害）；2 级分裂 4 发",
+    "params": { "shards_per_level": 2, "damage_multiplier": 0.5, "spread_deg": 35, "range": 9 }
+  },
+  {
+    "id": "blast_rounds",
+    "name": "子弹爆炸",
+    "rarity": "gold",
+    "max_level": 1,
+    "requires": "thermobaric",
+    "blurb": "每发子弹命中引发 1.8 米火球爆炸（80% 枪伤）",
+    "params": { "radius": 1.8, "damage_multiplier": 0.8 }
+  },
+  {
+    "id": "frost_rounds",
+    "name": "急冻子弹",
+    "rarity": "gold",
+    "max_level": 1,
+    "requires": "dry_ice",
+    "blurb": "子弹附带冰属性，伤害 +30%，命中减速 35% 持续 1.5 秒",
+    "params": { "damage_bonus": 0.3, "slow": 0.35, "slow_time": 1.5 }
+  },
+  {
+    "id": "shock_rounds",
+    "name": "电磁子弹",
+    "rarity": "gold",
+    "max_level": 1,
+    "requires": "emp",
+    "blurb": "子弹附带电属性，命中 25% 概率触发小闪电弹射 2 只僵尸",
+    "params": { "chance": 0.25, "chain_targets": 2, "damage_multiplier": 0.6, "chain_range": 4 }
+  },
+  {
+    "id": "repair",
+    "name": "防线修复",
+    "rarity": "blue",
+    "max_level": 3,
+    "requires": null,
+    "blurb": "立刻恢复 25% 防线最大血量",
+    "params": { "heal_ratio": 0.25 }
+  }
+]

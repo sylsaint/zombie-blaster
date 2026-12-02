@@ -1,9 +1,0 @@
-{
-  "title": "连发",
-  "blurb": "每次发射多 1 发",
-  "max_level": 3,
-  "magnitude": 1.0,
-  "core": true,
-  "spread_degrees": 0.0,
-  "effect": "burst"
-}

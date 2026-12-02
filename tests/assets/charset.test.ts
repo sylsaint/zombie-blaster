@@ -8,7 +8,7 @@ import { woff2CodePoints } from './woff2-cmap';
  * game (HTML, source strings, data tables) that is missing from the subset would render as tofu.
  */
 const CHARSET = new Set(readFileSync(path.resolve('public/assets/fonts/charset.txt'), 'utf8'));
-const SCAN = ['index.html', 'src', 'data'];
+const SCAN = ['index.html', 'src', 'public/data'];
 const CJK = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/gu;
 const HAN = /[\u3400-\u4dbf\u4e00-\u9fff]/u;
 const DISPLAY = path.resolve('public/assets/fonts/ZCOOLKuaiLe-Regular.woff2');

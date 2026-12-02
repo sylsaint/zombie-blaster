@@ -1,172 +1,91 @@
-import { getEnemy, type EnemyKind, type EnemySpec } from './enemies';
-import { applyGate, pickGate, type GateOutcome, type SquadStats } from './gates';
-import { finaleDistance, type GateSpec, type LevelData, type LevelEvent } from './level';
-import { clamp } from './math';
-import type { RunSummary, Outcome } from './rewards';
+import { affixParam, AFFIX_IDS, type AffixId } from './affixes';
+import type { BuildView } from './cards';
+import { xpForLevelUp, type CombatConfig, type Element } from './config';
+import { enemySpec, type GameData } from './data';
+import type { AcidBall, Arc, Bolt, Enemy, Explosion, GunFlags, MuzzleFlash, Projectile, Zone } from './entities';
+import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
+import type { Outcome, RunSummary } from './rewards';
 import { Rng } from './rng';
-import { getSkill, type SkillId } from './skills';
-import { clampSquadX, formationRadius, LANE, SQUAD, stepSquadX } from './squad';
-import { emptySkillLevels, xpForLevel, type SkillLevels } from './upgrades';
-import { weaponByTier, type WeaponId, type WeaponSpec } from './weapons';
+import { skillImpl } from './skills/registry';
+import type { DamageOptions, ProjectileInit, SkillHost, SkillState, ZoneInit } from './skills/types';
 
-/** Fixed simulation step: bullets move 0.5 m per step, below the smallest enemy radius. */
+/** Fixed simulation step; bullets move ~0.47 m per step, below the smallest enemy radius. */
 export const SIM_STEP = 1 / 60;
-/** Waves appear this far in front of the squad (enemies.md). */
-export const SPAWN_AHEAD = 35;
-/** The finale elite walks in from this far ahead while the squad holds position. */
-export const FINALE_SPAWN_AHEAD = 22;
-export const BULLET_RADIUS = 0.15;
-/** Grunts drift toward the squad's lane position at this lateral speed once they are close. */
-export const GRUNT_HOMING_SPEED = 0.55;
-export const GRUNT_HOMING_RANGE = 18;
-export const ELITE_TRACK_SPEED = 0.8;
-/** How long a dead enemy stays around for its fall-and-shrink animation. */
-export const CORPSE_TIME = 0.4;
-export const HIT_FLASH_TIME = 0.08;
-export const COMBO_WINDOW = 1.5;
-export const MAX_BULLETS = 400;
-/** Split shards: share of the parent's damage, fan half-angle and range. */
-export const SPLIT = { damage: 0.5, range: 9 } as const;
-/** Elite slam (enemies.md): 20% of the squad, at least 3. */
-export const SLAM = { share: 0.2, min: 3, startWithin: 16 } as const;
+/** feel.md: 60 ms hit flash, 80 ms squash-and-stretch. */
+export const HIT_FLASH_TIME = 0.06;
+export const SQUASH_TIME = 0.08;
+export const CORPSE_TIME = 0.45;
+/** Knock-back velocity decay rate (1/s); a push of d metres starts at d × KNOCK_DECAY m/s. */
+export const KNOCK_DECAY = 12;
+export const MAX_PROJECTILES = 700;
+/** Elites take control effects (freeze, paralysis) at half duration (enemies.md §2). */
+export const ELITE_CONTROL_SCALE = 0.5;
+export const ACID_SPEED = 9;
+/** feel.md: elite death 60 ms hit-stop; art spec §3.2: shockwave 50 ms. */
+export const ELITE_HIT_STOP = 0.06;
+export const SHOCKWAVE_HIT_STOP = 0.05;
+/** Manual aim re-fires at once if the gun has been quiet at least this long. */
+export const AIM_SNAP_REFIRE = 0.12;
+export const HERO = { x: 0, z: 0.6 } as const;
+/** Acid balls splash on the wall face. */
+const ACID_HIT_Z = -0.6;
+const BULLET_RADIUS = 0.12;
+const DENSEST_SAMPLE = 80;
+const MAX_EXPLOSIONS = 48;
 
-const LANE_INNER = LANE.railX - LANE.railHalf;
-
-export type EnemyState = 'alive' | 'dying';
-
-export interface Enemy {
-  id: number;
-  spec: EnemySpec;
-  x: number;
-  /** World distance along the road (the squad sits at `Run.distance`). */
-  y: number;
-  hp: number;
-  maxHp: number;
-  state: EnemyState;
-  /** Seconds since death (dying) — drives the fall/shrink animation. */
-  deathT: number;
-  /** Remaining hit-flash time. */
-  flashT: number;
-  /** Per-enemy animation phase offset. */
-  phase: number;
-  finale: boolean;
-  touchT: number;
-  slamT: number;
-  killedByContact: boolean;
-}
-
-export type BulletKind = 'bullet' | 'rocket' | 'shard';
-
-export interface Bullet {
-  id: number;
-  kind: BulletKind;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  traveled: number;
-  range: number;
-  damage: number;
-  pierce: number;
-  splitLevel: number;
-  explosionRadius: number;
-  hits: number[];
-  alive: boolean;
-}
-
-export interface GateGroupState {
-  index: number;
-  distance: number;
-  gates: GateSpec[];
-  /** Index into `gates` of the gate that fired, or -1. */
-  chosen: number;
-  passed: boolean;
-}
-
-export interface SlamWarning {
-  enemyId: number;
-  /** -1 = left half of the lane, 1 = right half. */
-  side: -1 | 1;
-  t: number;
-  duration: number;
-}
-
-export interface Explosion {
-  x: number;
-  y: number;
-  radius: number;
-  t: number;
-}
+export type OfferSource = 'level' | 'roulette';
 
 export type RunEvent =
-  | { type: 'fire'; weapon: WeaponId; bullets: number }
-  | { type: 'hit'; kind: EnemyKind }
-  | { type: 'kill'; kind: EnemyKind; combo: number; byContact: boolean }
-  | { type: 'combo'; count: number }
-  | { type: 'explosion'; x: number; y: number; radius: number }
-  | { type: 'gate'; group: number; gate: GateSpec; outcome: GateOutcome }
-  | { type: 'gateMissed'; group: number }
-  | { type: 'weapon'; weapon: WeaponSpec }
-  | { type: 'squadLoss'; amount: number; cause: 'contact' | 'slam' | 'gate' }
-  | { type: 'levelUp'; pending: number }
-  | { type: 'eliteSpawn'; finale: boolean }
-  | { type: 'slamWarn'; side: -1 | 1 }
-  | { type: 'slam'; side: -1 | 1; hit: boolean; amount: number }
-  | { type: 'finale' }
+  | { type: 'fire'; bullets: number; element: Element; blast: boolean; angle: number }
+  | { type: 'hit'; x: number; z: number; amount: number; crit: boolean; element: Element; elite: boolean }
+  | { type: 'kill'; x: number; z: number; combo: number; elite: boolean; enemy: string; xp: number }
+  | { type: 'explosion'; x: number; z: number; radius: number; element: Element; big: boolean }
+  | { type: 'chain'; count: number }
+  | { type: 'bolt'; x: number; z: number }
+  | { type: 'freeze'; x: number; z: number }
+  | { type: 'spit'; x: number; z: number }
+  | { type: 'wallHit'; amount: number; hp: number; ranged: boolean }
+  | { type: 'shockwave' }
+  | { type: 'hitStop'; seconds: number }
+  | { type: 'levelUp'; level: number }
+  | { type: 'eliteSpawn' }
+  | { type: 'eliteKill'; picks: number }
+  | { type: 'wave'; index: number; total: number }
+  | { type: 'skill'; id: string }
+  | { type: 'repair'; amount: number }
   | { type: 'end'; outcome: Outcome };
+
+/** Armory bonuses carried into a run (progression.md §3). */
+export interface MetaBonus {
+  /** Gun and skill damage ratio, e.g. 0.24 = +24%. */
+  gunDamage: number;
+  wallHp: number;
+  wallArmor: number;
+  critChance: number;
+  critDamage: number;
+}
 
 export interface RunOptions {
   seed?: number;
-  startCount?: number;
-  /** Damage bonus carried in from meta progression (attack upgrades). */
-  damageBonus?: number;
-  startWeaponTier?: number;
+  meta?: Partial<MetaBonus>;
+  /** Opening core skill learned at 0 s (开局核心). */
+  startSkill?: string | null;
 }
 
-/** Per-shot damage: weapon damage × soldiers^0.7 × (1 + damage bonus) (AC-SQ-07). */
-export function shotDamage(weaponDamage: number, count: number, damageBonus: number): number {
-  return weaponDamage * Math.max(count, 0) ** 0.7 * (1 + damageBonus);
-}
-
-export function fireInterval(weapon: WeaponSpec, fireRateBonus: number): number {
-  return weapon.interval / (1 + Math.max(fireRateBonus, -0.9));
-}
-
-/** Wave layout in lane space: `line` packs rows across the lane, `wedge` grows rows from a point. */
-export function formationSlots(count: number, formation: 'line' | 'wedge', radius: number, rng: Rng): { x: number; dy: number }[] {
-  const half = Math.max(LANE_INNER - radius - 0.05, 0);
-  const spacing = Math.max(radius * 2 + 0.05, 0.85);
-  const perRowMax = Math.max(1, Math.floor((half * 2) / spacing) + 1);
-  const slots: { x: number; dy: number }[] = [];
-  const centre = formation === 'wedge' ? rng.range(-1.2, 1.2) : 0;
-  let row = 0;
-  while (slots.length < count) {
-    const remaining = count - slots.length;
-    const width = formation === 'wedge' ? Math.min(row + 1, perRowMax) : perRowMax;
-    const n = Math.min(width, remaining);
-    for (let i = 0; i < n; i++) {
-      const x = centre + (i - (n - 1) / 2) * spacing + rng.range(-0.12, 0.12);
-      slots.push({ x: clamp(x, -half, half), dy: row * 1.1 + rng.range(-0.15, 0.15) });
-    }
-    row++;
-  }
-  return slots;
-}
-
-function segmentCircleT(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): number {
+function segmentCircleT(x0: number, z0: number, x1: number, z1: number, cx: number, cz: number, r: number): number {
   const dx = x1 - x0;
-  const dy = y1 - y0;
+  const dz = z1 - z0;
   const fx = x0 - cx;
-  const fy = y0 - cy;
-  const a = dx * dx + dy * dy;
-  const c = fx * fx + fy * fy - r * r;
+  const fz = z0 - cz;
+  const c = fx * fx + fz * fz - r * r;
   if (c <= 0) {
     return 0;
   }
+  const a = dx * dx + dz * dz;
   if (a === 0) {
     return -1;
   }
-  const b = 2 * (fx * dx + fy * dy);
+  const b = 2 * (fx * dx + fz * dz);
   const disc = b * b - 4 * a * c;
   if (disc < 0) {
     return -1;
@@ -175,74 +94,113 @@ function segmentCircleT(x0: number, y0: number, x1: number, y1: number, cx: numb
   return t >= 0 && t <= 1 ? t : -1;
 }
 
+/** Heading in radians where 0 points up the field (−Z) and positive turns toward +X. */
+export function headingTo(fromX: number, fromZ: number, toX: number, toZ: number): number {
+  return Math.atan2(toX - fromX, -(toZ - fromZ));
+}
+
 /**
- * One level run. Pure logic: the host calls `advance(dt)` and reads public state;
- * notable moments are queued in `events` for audio, VFX and UI to drain.
+ * One level run on the fixed defense line. Pure logic: the host calls `advance(dt)` and reads
+ * public state; notable moments are queued in `events` for audio, VFX and UI to drain.
  */
-export class Run {
+export class Run implements SkillHost, BuildView {
   readonly rng: Rng;
-  readonly finaleAt: number;
-  squadX = 0;
-  targetX = 0;
-  distance = 0;
-  count: number;
-  weaponTier: number;
-  damageBonus: number;
-  fireRateBonus = 0;
-  readonly skills: SkillLevels = emptySkillLevels();
+  readonly combat: CombatConfig;
+  readonly meta: MetaBonus;
+  readonly wallMax: number;
+  readonly muzzle: { x: number; z: number };
+  time = 0;
+  wallHp: number;
+  shockwaveFired = false;
+  /** Seconds since the shockwave fired, or −1. */
+  shockwaveT = -1;
   xp = 0;
   /** Level-ups earned so far (k in the XP formula). */
   levelUps = 0;
-  /** Level-up / elite offers not yet resolved. */
-  pendingOffers = 0;
   kills = 0;
-  contactKills = 0;
-  spawned = 0;
-  escaped = 0;
-  skillHits = 0;
-  pickupCoins = 0;
   combo = 0;
-  time = 0;
-  inFinale = false;
+  spawned = 0;
+  elitesSpawned = 0;
+  elitesKilled = 0;
+  shotsFired = 0;
+  wavesStarted = 0;
+  /** Heading of the gun (see `headingTo`). */
+  aimAngle = 0;
   outcome: Outcome | null = null;
+  readonly pending: OfferSource[] = [];
+  readonly affixLevels: Record<AffixId, number>;
+  readonly skills: SkillState[] = [];
   readonly enemies: Enemy[] = [];
-  readonly bullets: Bullet[] = [];
-  readonly gates: GateGroupState[];
-  readonly slams: SlamWarning[] = [];
+  readonly projectiles: Projectile[] = [];
+  readonly zones: Zone[] = [];
   readonly explosions: Explosion[] = [];
+  readonly arcs: Arc[] = [];
+  readonly bolts: Bolt[] = [];
+  readonly acid: AcidBall[] = [];
+  readonly muzzles: MuzzleFlash[] = [];
   readonly events: RunEvent[] = [];
-  private readonly beats: LevelEvent[];
-  private nextBeat = 0;
+  private aim: { x: number; z: number } | null = null;
+  private readonly schedule: SpawnEntry[];
+  private nextSpawn = 0;
   private fireT = 0;
+  private lastShotT = -Infinity;
+  private readonly bursts: number[] = [];
   private comboT = 0;
-  private shotIndex = 0;
   private nextId = 1;
 
   constructor(
+    readonly data: GameData,
     readonly level: LevelData,
     opts: RunOptions = {},
   ) {
     this.rng = new Rng(opts.seed ?? 1);
-    this.count = clamp(Math.floor(opts.startCount ?? SQUAD.startCount), 0, SQUAD.logicCap);
-    this.weaponTier = weaponByTier(opts.startWeaponTier ?? 1).tier;
-    this.damageBonus = opts.damageBonus ?? 0;
-    this.finaleAt = finaleDistance(level);
-    this.gates = level.events
-      .filter((e) => e.kind === 'gate_group')
-      .map((e, index) => ({ index, distance: e.distance, gates: e.gates, chosen: -1, passed: false }));
-    this.beats = level.events.filter((e) => e.kind !== 'gate_group');
+    this.combat = data.combat;
+    this.meta = { gunDamage: 0, wallHp: 0, wallArmor: 0, critChance: 0, critDamage: 0, ...opts.meta };
+    this.wallMax = this.combat.wall.baseHp + this.meta.wallHp;
+    this.wallHp = this.wallMax;
+    this.muzzle = { x: 0, z: this.combat.gun.muzzleZ };
+    this.affixLevels = Object.fromEntries(AFFIX_IDS.map((id) => [id, 0])) as Record<AffixId, number>;
+    this.schedule = spawnSchedule(level);
+    this.fireT = this.combat.gun.fireInterval;
+    if (opts.startSkill && data.skills.has(opts.startSkill)) {
+      this.learn(opts.startSkill);
+    }
   }
 
-  get weapon(): WeaponSpec {
-    return weaponByTier(this.weaponTier);
+  // ---- Derived stats ----
+
+  /** Per-shot gun damage ("枪伤"): base × armory × 火力强化. Skills deal multiples of it. */
+  get gunDamage(): number {
+    const power = this.affixLevels.power * affixParam(this.data.affixes, 'power', 'damage_bonus');
+    return this.combat.gun.baseDamage * (1 + this.meta.gunDamage) * (1 + power);
   }
 
-  get stats(): SquadStats {
-    return { count: this.count, weaponTier: this.weaponTier, damageBonus: this.damageBonus, fireRateBonus: this.fireRateBonus };
+  get critChance(): number {
+    return this.combat.gun.critChance + this.meta.critChance;
   }
 
-  get gatesPassed(): number {
-    return this.gates.reduce((n, g) => n + (g.passed ? 1 : 0), 0);
+  get critMultiplier(): number {
+    return this.combat.gun.critMultiplier + this.meta.critDamage;
+  }
+
+  get wallRatio(): number {
+    return this.wallMax > 0 ? this.wallHp / this.wallMax : 0;
+  }
+
+  get waveCount(): number {
+    return this.level.waves.length;
+  }
+
+  get xpToNext(): number {
+    return xpForLevelUp(this.combat, this.levelUps + 1);
+  }
+
+  get aimMode(): 'auto' | 'manual' {
+    return this.aim ? 'manual' : 'auto';
+  }
+
+  get aimPoint(): { x: number; z: number } | null {
+    return this.aim;
   }
 
   get enemiesAlive(): number {
@@ -255,60 +213,107 @@ export class Run {
     return n;
   }
 
-  get progress(): number {
-    if (this.inFinale) {
-      return 1;
-    }
-    return this.finaleAt > 0 ? clamp(this.distance / this.finaleAt, 0, 1) : 1;
+  get spawnsRemaining(): number {
+    return this.schedule.length - this.nextSpawn;
   }
 
-  /** Grunts the level will ever spawn that have not appeared yet. */
-  get gruntsPending(): number {
-    return this.beats.slice(this.nextBeat).reduce((n, b) => n + (b.kind === 'wave' ? b.count : 0), 0);
+  /** 0..1: share of the level's spawns that have appeared. */
+  get progress(): number {
+    return this.schedule.length > 0 ? this.nextSpawn / this.schedule.length : 1;
+  }
+
+  // ---- BuildView ----
+
+  affixLevel(id: AffixId): number {
+    return this.affixLevels[id];
+  }
+
+  hasSkill(id: string): boolean {
+    return this.skills.some((s) => s.spec.id === id);
+  }
+
+  get skillCount(): number {
+    return this.skills.length;
+  }
+
+  hasUpgrade(skill: string, upgrade: string): boolean {
+    return this.skills.find((s) => s.spec.id === skill)?.upgrades.has(upgrade) ?? false;
+  }
+
+  // ---- Input ----
+
+  /** Manual focus fire at a ground point (AC-DL-02). */
+  setAim(x: number, z: number): void {
+    const hw = this.combat.field.halfWidth;
+    const point = { x: Math.min(Math.max(x, -hw - 2), hw + 2), z: Math.min(z, this.combat.gun.muzzleZ - 0.5) };
+    if (!this.aim && this.time - this.lastShotT >= AIM_SNAP_REFIRE) {
+      this.fireT = Math.max(this.fireT, this.combat.gun.fireInterval);
+    }
+    this.aim = point;
+    this.aimAngle = headingTo(this.muzzle.x, this.muzzle.z, point.x, point.z);
+  }
+
+  clearAim(): void {
+    this.aim = null;
+  }
+
+  /** Applies a picked card. Returns false for an unknown or ineligible card. */
+  applyCard(cardId: string): boolean {
+    const [kind, a, b] = cardId.split(':');
+    if (kind === 'affix') {
+      const id = a as AffixId;
+      const spec = this.data.affixes.get(id);
+      if (!spec || this.affixLevels[id] >= spec.maxLevel || (spec.requires !== null && !this.hasSkill(spec.requires))) {
+        return false;
+      }
+      this.affixLevels[id]++;
+      if (id === 'repair') {
+        const amount = Math.min(this.wallMax - this.wallHp, this.wallMax * affixParam(this.data.affixes, 'repair', 'heal_ratio'));
+        this.wallHp += amount;
+        this.events.push({ type: 'repair', amount });
+      }
+      return true;
+    }
+    if (kind === 'skill' && a) {
+      if (this.hasSkill(a) || !this.data.skills.has(a) || this.skills.length >= this.combat.maxActiveSkills) {
+        return false;
+      }
+      this.learn(a);
+      return true;
+    }
+    if (kind === 'upgrade' && a && b) {
+      const state = this.skills.find((s) => s.spec.id === a);
+      if (!state || state.upgrades.has(b) || !state.spec.upgrades.some((u) => u.id === b)) {
+        return false;
+      }
+      state.upgrades.add(b);
+      return true;
+    }
+    return false;
+  }
+
+  private learn(id: string): void {
+    const spec = this.data.skills.get(id);
+    if (spec) {
+      this.skills.push({ spec, upgrades: new Set(), cooldownT: 0.5, casts: 0 });
+    }
   }
 
   summary(): RunSummary {
     return {
       outcome: this.outcome ?? 'fail',
       levelIndex: this.level.levelIndex,
-      squadCount: this.count,
-      progress: this.progress,
-      skillHits: this.skillHits,
-      pickupCoins: this.pickupCoins,
+      wallHp: this.wallHp,
+      wallMax: this.wallMax,
+      wavesReached: this.wavesStarted,
+      waveCount: this.waveCount,
       kills: this.kills,
-      distance: this.distance,
+      time: this.time,
+      levelUps: this.levelUps,
     };
   }
 
-  setTarget(x: number): void {
-    this.targetX = clampSquadX(x, this.count);
-  }
-
-  setCount(n: number): void {
-    this.count = clamp(Math.floor(n), 0, SQUAD.logicCap);
-    this.targetX = clampSquadX(this.targetX, this.count);
-    this.squadX = clampSquadX(this.squadX, this.count);
-  }
-
-  applySkill(id: SkillId): void {
-    const spec = getSkill(id);
-    this.skills[id] += 1;
-    switch (id) {
-      case 'reinforce':
-        this.setCount(this.count + spec.magnitude);
-        break;
-      case 'power':
-        this.damageBonus += spec.magnitude;
-        break;
-      case 'rapid':
-        this.fireRateBonus += spec.magnitude;
-        break;
-      case 'split':
-      case 'pierce':
-      case 'burst':
-        break;
-    }
-  }
+  // ---- Simulation ----
 
   /** Advances by `dt` seconds in fixed sub-steps. */
   advance(dt: number): void {
@@ -324,414 +329,690 @@ export class Run {
 
   private step(dt: number): void {
     this.time += dt;
-    this.squadX = stepSquadX(this.squadX, this.targetX, dt, this.count);
-    this.moveForward(dt);
+    this.spawn();
+    this.castSkills(dt);
     this.fire(dt);
-    this.moveBullets(dt);
+    this.moveProjectiles(dt);
     this.moveEnemies(dt);
+    this.moveAcid(dt);
+    this.tickZones(dt);
     this.tickTimers(dt);
     this.resolve();
   }
 
-  private moveForward(dt: number): void {
-    if (this.inFinale) {
-      return;
-    }
-    const prev = this.distance;
-    this.distance = Math.min(this.distance + SQUAD.forwardSpeed * dt, this.finaleAt);
-    for (const group of this.gates) {
-      if (!group.passed && prev < group.distance && this.distance >= group.distance) {
-        this.crossGate(group);
-      }
-    }
-    while (this.nextBeat < this.beats.length) {
-      const beat = this.beats[this.nextBeat];
-      if (!beat || beat.distance > this.distance) {
+  private spawn(): void {
+    while (this.nextSpawn < this.schedule.length) {
+      const entry = this.schedule[this.nextSpawn];
+      if (!entry || entry.t > this.time) {
         break;
       }
-      this.nextBeat++;
-      this.trigger(beat);
+      this.nextSpawn++;
+      if (entry.wave + 1 > this.wavesStarted) {
+        this.wavesStarted = entry.wave + 1;
+        this.events.push({ type: 'wave', index: this.wavesStarted, total: this.waveCount });
+      }
+      this.spawnEnemy(entry.enemy);
     }
   }
 
-  private crossGate(group: GateGroupState): void {
-    group.passed = true;
-    const gate = pickGate(group.gates, this.squadX);
-    if (!gate) {
-      this.events.push({ type: 'gateMissed', group: group.index });
-      return;
+  /** Spawns one enemy at the top of the field. Public for tests. */
+  spawnEnemy(id: string, at?: { x: number; z: number }): Enemy {
+    const spec = enemySpec(this.data, id);
+    const field = this.combat.field;
+    const hp = spec.elite ? this.level.eliteHp : spec.hp * this.level.hpMultiplier;
+    const edge = field.halfWidth - Math.max(0.6, spec.radius);
+    const x = at?.x ?? (spec.elite ? this.rng.range(-2.5, 2.5) : this.rng.range(-edge, edge));
+    const z = at?.z ?? field.spawnZ - this.rng.next() * field.spawnDepth;
+    const stagger = spec.elite ? 0 : this.rng.next() * 0.9;
+    const e: Enemy = {
+      id: this.nextId++,
+      spec,
+      x,
+      z,
+      hp,
+      maxHp: hp,
+      state: 'alive',
+      deathT: 0,
+      flashT: 0,
+      squashT: 0,
+      frozenT: 0,
+      stunT: 0,
+      slowT: 0,
+      slowAmount: 0,
+      knockV: 0,
+      attackT: 0,
+      stopZ: this.combat.wall.meleeStopZ - spec.radius * 0.5 - stagger,
+      attacking: false,
+      lastElement: 'physical',
+      phase: this.rng.range(0, Math.PI * 2),
+    };
+    this.enemies.push(e);
+    if (spec.elite) {
+      this.elitesSpawned++;
+      this.events.push({ type: 'eliteSpawn' });
+    } else {
+      this.spawned++;
     }
-    group.chosen = group.gates.indexOf(gate);
-    const before = this.count;
-    const outcome = applyGate(this.stats, gate);
-    this.weaponTier = outcome.stats.weaponTier;
-    this.damageBonus = outcome.stats.damageBonus;
-    this.fireRateBonus = outcome.stats.fireRateBonus;
-    this.setCount(outcome.stats.count);
-    this.events.push({ type: 'gate', group: group.index, gate, outcome });
-    if (outcome.weaponChanged) {
-      this.events.push({ type: 'weapon', weapon: this.weapon });
-    }
-    if (this.count < before) {
-      this.events.push({ type: 'squadLoss', amount: before - this.count, cause: 'gate' });
-    }
+    return e;
   }
 
-  private trigger(beat: LevelEvent): void {
-    const spec = getEnemy(beat.enemyId);
-    const finale = beat.kind === 'finale_elite' || beat.kind === 'boss' || beat.kind === 'elite_wall';
-    if (finale) {
-      this.inFinale = true;
-      this.distance = Math.max(this.distance, beat.distance);
-      this.events.push({ type: 'finale' });
-    }
-    const ahead = finale ? FINALE_SPAWN_AHEAD : SPAWN_AHEAD;
-    const hp = spec.kind === 'grunt' ? spec.baseHp * this.level.hpMultiplier : spec.kind === 'boss' ? this.level.bossHp : this.level.eliteHp;
-    const slots = spec.kind === 'grunt' ? formationSlots(beat.count, beat.formation, spec.radius, this.rng) : this.eliteSlots(beat.count, spec);
-    for (const slot of slots) {
-      this.enemies.push({
-        id: this.nextId++,
-        spec,
-        x: slot.x,
-        y: this.distance + ahead + slot.dy,
-        hp,
-        maxHp: hp,
-        state: 'alive',
-        deathT: 0,
-        flashT: 0,
-        phase: this.rng.range(0, Math.PI * 2),
-        finale,
-        touchT: 0,
-        slamT: 0,
-        killedByContact: false,
-      });
-      if (spec.kind === 'grunt') {
-        this.spawned++;
+  private castSkills(dt: number): void {
+    for (const s of this.skills) {
+      s.cooldownT -= dt;
+      if (s.cooldownT > 0) {
+        continue;
+      }
+      const impl = skillImpl(s.spec.id);
+      if (impl.cast(this, s)) {
+        s.casts++;
+        s.cooldownT = Math.max(s.cooldownT + impl.cooldown(s), impl.cooldown(s) * 0.5);
+      } else {
+        s.cooldownT = 0.3;
       }
     }
-    if (spec.kind !== 'grunt') {
-      this.events.push({ type: 'eliteSpawn', finale });
-    }
   }
 
-  private eliteSlots(count: number, spec: EnemySpec): { x: number; dy: number }[] {
-    const n = Math.max(1, count);
-    const half = Math.max(LANE_INNER - spec.radius, 0);
-    return Array.from({ length: n }, (_, i) => ({ x: n === 1 ? 0 : -half + (2 * half * i) / (n - 1), dy: 0 }));
+  /** Where the gun points this step: the manual aim point, else a lead on the nearest enemy. */
+  private desiredHeading(): number | null {
+    if (this.aim) {
+      return headingTo(this.muzzle.x, this.muzzle.z, this.aim.x, this.aim.z);
+    }
+    const target = this.nearestEnemy();
+    if (!target) {
+      return null;
+    }
+    const dist = Math.hypot(target.x - this.muzzle.x, target.z - this.muzzle.z);
+    const moving = target.frozenT <= 0 && target.stunT <= 0 && !target.attacking;
+    const speed = moving ? target.spec.speed * (1 - target.slowAmount) : 0;
+    const stop = target.spec.range > 0 ? -target.spec.range : target.stopZ;
+    const leadZ = Math.min(target.z + speed * (dist / this.combat.gun.bulletSpeed), stop);
+    return headingTo(this.muzzle.x, this.muzzle.z, target.x, leadZ);
   }
 
   private fire(dt: number): void {
-    if (this.count <= 0) {
+    const desired = this.desiredHeading();
+    if (desired !== null) {
+      this.aimAngle = desired;
+    }
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const t = (this.bursts[i] ?? 0) - dt;
+      if (t <= 0) {
+        this.bursts.splice(i, 1);
+        this.volley();
+      } else {
+        this.bursts[i] = t;
+      }
+    }
+    const interval = this.combat.gun.fireInterval;
+    this.fireT += dt;
+    if (desired === null) {
+      this.fireT = Math.min(this.fireT, interval);
       return;
     }
-    const weapon = this.weapon;
-    const interval = fireInterval(weapon, this.fireRateBonus);
-    this.fireT += dt;
-    let shots = 0;
-    while (this.fireT >= interval && shots < 4) {
+    const affixes = this.data.affixes;
+    const extraShots = this.affixLevels.burst * affixParam(affixes, 'burst', 'extra_shots');
+    const gap = affixParam(affixes, 'burst', 'gap');
+    while (this.fireT >= interval) {
       this.fireT -= interval;
-      shots++;
-      this.shoot(weapon);
-    }
-    if (this.fireT > interval) {
-      this.fireT = interval;
+      this.volley();
+      for (let k = 1; k <= extraShots; k++) {
+        this.bursts.push(k * gap);
+      }
     }
   }
 
-  private shoot(weapon: WeaponSpec): void {
-    const radius = formationRadius(this.count);
-    const golden = (this.shotIndex * 0.6180339887) % 1;
-    this.shotIndex++;
-    const lateral = (golden - 0.5) * 2 * radius * (this.count > 20 ? 1 : 0.6);
-    const burst = this.skills.burst;
-    const pellets = weapon.pellets + burst;
-    const fan = weapon.pellets > 1 ? weapon.spreadDegrees + burst * 6 : burst * 5;
-    const damage = shotDamage(weapon.damage, this.count, this.damageBonus);
-    const kind: BulletKind = weapon.explosionRadius > 0 ? 'rocket' : 'bullet';
+  private gunFlags(): GunFlags {
+    return {
+      split: this.affixLevels.split,
+      blast: this.affixLevels.blast_rounds > 0,
+      frost: this.affixLevels.frost_rounds > 0,
+      shock: this.affixLevels.shock_rounds > 0,
+    };
+  }
+
+  /** One trigger pull: 1 + 齐射 bullets fanned 8° apart. */
+  private volley(): void {
+    const affixes = this.data.affixes;
+    const gun = this.combat.gun;
+    const flags = this.gunFlags();
+    const n = 1 + this.affixLevels.volley * affixParam(affixes, 'volley', 'extra_bullets');
+    const spread = (affixParam(affixes, 'volley', 'spread_deg') * Math.PI) / 180;
+    const element: Element = flags.frost ? 'ice' : flags.shock ? 'electric' : 'physical';
+    const damage = this.gunDamage * (1 + (flags.frost ? affixParam(affixes, 'frost_rounds', 'damage_bonus') : 0));
+    const pierce = this.affixLevels.pierce * affixParam(affixes, 'pierce', 'pierce');
     let made = 0;
-    for (let i = 0; i < pellets && this.bullets.length < MAX_BULLETS; i++) {
-      let angle = pellets > 1 ? -fan / 2 + (fan * i) / (pellets - 1) : 0;
-      if (weapon.pellets === 1 && weapon.spreadDegrees > 0) {
-        angle += this.rng.range(-weapon.spreadDegrees / 2, weapon.spreadDegrees / 2);
+    for (let i = 0; i < n; i++) {
+      const a = this.aimAngle + (i - (n - 1) / 2) * spread;
+      if (this.launchBullet('bullet', a, damage, element, pierce, gun.bulletRange, this.muzzle.x, this.muzzle.z, flags, null)) {
+        made++;
       }
-      const rad = (angle * Math.PI) / 180;
-      this.bullets.push({
-        id: this.nextId++,
-        kind,
-        x: this.squadX + lateral,
-        y: this.distance + 0.6,
-        vx: Math.sin(rad) * weapon.bulletSpeed,
-        vy: Math.cos(rad) * weapon.bulletSpeed,
-        traveled: 0,
-        range: weapon.bulletRange,
-        damage,
-        pierce: weapon.pierce + this.skills.pierce,
-        splitLevel: this.skills.split,
-        explosionRadius: weapon.explosionRadius,
-        hits: [],
-        alive: true,
-      });
-      made++;
     }
     if (made > 0) {
-      this.events.push({ type: 'fire', weapon: weapon.id, bullets: made });
+      this.shotsFired++;
+      this.lastShotT = this.time;
+      this.muzzles.push({ angle: this.aimAngle, t: 0 });
+      if (this.muzzles.length > 6) {
+        this.muzzles.shift();
+      }
+      this.events.push({ type: 'fire', bullets: made, element, blast: flags.blast, angle: this.aimAngle });
     }
   }
 
-  private moveBullets(dt: number): void {
-    for (const b of this.bullets) {
-      if (!b.alive) {
+  private launchBullet(
+    kind: 'bullet' | 'shard',
+    angle: number,
+    damage: number,
+    element: Element,
+    pierce: number,
+    range: number,
+    x: number,
+    z: number,
+    flags: GunFlags,
+    skip: number | null,
+  ): boolean {
+    if (this.projectiles.length >= MAX_PROJECTILES) {
+      return false;
+    }
+    const speed = this.combat.gun.bulletSpeed;
+    this.launch({
+      kind,
+      element,
+      x,
+      z,
+      vx: Math.sin(angle) * speed,
+      vz: -Math.cos(angle) * speed,
+      range,
+      radius: BULLET_RADIUS,
+      damage,
+      pierce,
+      hits: skip === null ? [] : [skip],
+      gun: flags,
+    });
+    return true;
+  }
+
+  launch(init: ProjectileInit): Projectile {
+    const p: Projectile = {
+      id: this.nextId++,
+      traveled: 0,
+      pierce: 0,
+      hits: [],
+      alive: true,
+      knockback: 0,
+      critBonus: 0,
+      target: null,
+      homingId: -1,
+      onHit: null,
+      onExpire: null,
+      gun: null,
+      ...init,
+    };
+    this.projectiles.push(p);
+    return p;
+  }
+
+  private moveProjectiles(dt: number): void {
+    const field = this.combat.field;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (!p || !p.alive) {
         continue;
       }
-      const x1 = b.x + b.vx * dt;
-      const y1 = b.y + b.vy * dt;
+      if (p.homingId >= 0) {
+        const t = this.enemyById(p.homingId);
+        if (t && t.state === 'alive') {
+          p.target = { x: t.x, z: t.z };
+        }
+      }
+      const speed = Math.hypot(p.vx, p.vz);
+      if (p.target) {
+        const dx = p.target.x - p.x;
+        const dz = p.target.z - p.z;
+        const len = Math.hypot(dx, dz);
+        if (len > 1e-6) {
+          p.vx = (dx / len) * speed;
+          p.vz = (dz / len) * speed;
+        }
+      }
+      const step = speed * dt;
+      const x1 = p.x + p.vx * dt;
+      const z1 = p.z + p.vz * dt;
+      let arriveT = 2;
+      if (p.target) {
+        const remaining = Math.hypot(p.target.x - p.x, p.target.z - p.z);
+        if (remaining <= step) {
+          arriveT = step > 0 ? remaining / step : 0;
+        }
+      }
       let best: Enemy | null = null;
-      let bestT = 2;
+      let bestT = arriveT;
       for (const e of this.enemies) {
-        if (e.state !== 'alive' || b.hits.includes(e.id)) {
+        if (e.state !== 'alive' || p.hits.includes(e.id)) {
           continue;
         }
-        const t = segmentCircleT(b.x, b.y, x1, y1, e.x, e.y, e.spec.radius + BULLET_RADIUS);
+        const t = segmentCircleT(p.x, p.z, x1, z1, e.x, e.z, e.spec.radius + p.radius);
         if (t >= 0 && t < bestT) {
           bestT = t;
           best = e;
         }
       }
       if (best) {
-        const hx = b.x + (x1 - b.x) * bestT;
-        const hy = b.y + (y1 - b.y) * bestT;
-        b.traveled += Math.hypot(hx - b.x, hy - b.y);
-        b.x = hx;
-        b.y = hy;
-        this.hitWith(b, best);
-      } else {
-        b.traveled += Math.hypot(x1 - b.x, y1 - b.y);
-        b.x = x1;
-        b.y = y1;
+        p.x += (x1 - p.x) * bestT;
+        p.z += (z1 - p.z) * bestT;
+        p.traveled += step * bestT;
+        p.hits.push(best.id);
+        if (p.gun) {
+          this.gunHit(p, best);
+        } else if (p.damage > 0) {
+          this.damage(best, p.damage, p.element, { knockback: p.knockback, critBonus: p.critBonus });
+        }
+        p.onHit?.(p, best);
+        if (!p.alive) {
+          continue;
+        }
+        if (p.pierce > 0) {
+          p.pierce--;
+        } else {
+          p.alive = false;
+        }
+        continue;
       }
-      if (b.traveled >= b.range || Math.abs(b.x) > LANE.railX + 1) {
-        b.alive = false;
+      if (arriveT <= 1 && p.target) {
+        p.x = p.target.x;
+        p.z = p.target.z;
+        p.traveled += step * arriveT;
+        p.alive = false;
+        p.onExpire?.(p);
+        continue;
+      }
+      p.x = x1;
+      p.z = z1;
+      p.traveled += step;
+      if (p.traveled >= p.range) {
+        p.alive = false;
+        p.onExpire?.(p);
+      } else if (Math.abs(p.x) > field.halfWidth + 3 || p.z < field.spawnZ - 4 || p.z > 3) {
+        p.alive = false;
       }
     }
     let w = 0;
-    for (const b of this.bullets) {
-      if (b.alive) {
-        this.bullets[w++] = b;
+    for (const p of this.projectiles) {
+      if (p.alive) {
+        this.projectiles[w++] = p;
       }
     }
-    this.bullets.length = w;
+    this.projectiles.length = w;
   }
 
-  private hitWith(b: Bullet, target: Enemy): void {
-    b.hits.push(target.id);
-    if (b.explosionRadius > 0) {
-      this.explode(b.x, b.y, b.explosionRadius, b.damage);
-      b.alive = false;
-      return;
+  private gunHit(p: Projectile, e: Enemy): void {
+    const flags = p.gun as GunFlags;
+    const affixes = this.data.affixes;
+    const opts: DamageOptions = { knockback: this.combat.gun.hitKnockback };
+    if (flags.frost) {
+      opts.slow = { amount: affixParam(affixes, 'frost_rounds', 'slow'), time: affixParam(affixes, 'frost_rounds', 'slow_time') };
     }
-    this.damage(target, b.damage);
-    if (b.splitLevel > 0) {
-      this.split(b, target);
+    this.damage(e, p.damage, p.element, opts);
+    if (flags.shock && this.rng.next() < affixParam(affixes, 'shock_rounds', 'chance')) {
+      this.chain(
+        e,
+        affixParam(affixes, 'shock_rounds', 'chain_targets'),
+        affixParam(affixes, 'shock_rounds', 'chain_range'),
+        this.gunDamage * affixParam(affixes, 'shock_rounds', 'damage_multiplier'),
+        'electric',
+      );
     }
-    if (b.pierce > 0) {
-      b.pierce--;
-    } else {
-      b.alive = false;
+    if (flags.blast) {
+      this.explode(p.x, p.z, affixParam(affixes, 'blast_rounds', 'radius'), this.gunDamage * affixParam(affixes, 'blast_rounds', 'damage_multiplier'), 'fire');
     }
-  }
-
-  private split(parent: Bullet, target: Enemy): void {
-    const shards = parent.splitLevel + 1;
-    const spread = getSkill('split').spreadDegrees;
-    const heading = Math.atan2(parent.vx, parent.vy);
-    const speed = Math.hypot(parent.vx, parent.vy);
-    for (let i = 0; i < shards && this.bullets.length < MAX_BULLETS; i++) {
-      const offset = shards > 1 ? -spread + (2 * spread * i) / (shards - 1) : 0;
-      const a = heading + (offset * Math.PI) / 180;
-      this.bullets.push({
-        id: this.nextId++,
-        kind: 'shard',
-        x: parent.x,
-        y: parent.y,
-        vx: Math.sin(a) * speed,
-        vy: Math.cos(a) * speed,
-        traveled: 0,
-        range: SPLIT.range,
-        damage: parent.damage * SPLIT.damage,
-        pierce: 0,
-        splitLevel: 0,
-        explosionRadius: 0,
-        hits: [target.id],
-        alive: true,
-      });
+    if (flags.split > 0 && p.kind === 'bullet') {
+      const shards = flags.split * affixParam(affixes, 'split', 'shards_per_level');
+      const spread = (affixParam(affixes, 'split', 'spread_deg') * Math.PI) / 180;
+      const heading = Math.atan2(p.vx, -p.vz);
+      const shardFlags: GunFlags = { ...flags, split: 0 };
+      for (let i = 0; i < shards; i++) {
+        const a = heading + (shards > 1 ? -spread + (2 * spread * i) / (shards - 1) : 0);
+        this.launchBullet('shard', a, p.damage * affixParam(affixes, 'split', 'damage_multiplier'), p.element, 0, affixParam(affixes, 'split', 'range'), p.x, p.z, shardFlags, e.id);
+      }
     }
   }
 
-  private explode(x: number, y: number, radius: number, damage: number): void {
-    this.explosions.push({ x, y, radius, t: 0 });
-    this.events.push({ type: 'explosion', x, y, radius });
+  // ---- SkillHost ----
+
+  aliveEnemies(): Enemy[] {
+    return this.enemies.filter((e) => e.state === 'alive');
+  }
+
+  nearestEnemy(): Enemy | null {
+    let best: Enemy | null = null;
     for (const e of this.enemies) {
-      if (e.state === 'alive' && Math.hypot(e.x - x, e.y - y) <= radius + e.spec.radius) {
-        this.damage(e, damage);
+      if (e.state === 'alive' && (!best || e.z > best.z)) {
+        best = e;
       }
     }
+    return best;
   }
 
-  private damage(e: Enemy, amount: number): void {
-    if (e.state !== 'alive') {
+  densestEnemy(radius: number): Enemy | null {
+    const alive = this.aliveEnemies()
+      .sort((a, b) => b.z - a.z)
+      .slice(0, DENSEST_SAMPLE);
+    let best: Enemy | null = null;
+    let bestCount = -1;
+    const r2 = radius * radius;
+    for (const e of alive) {
+      let n = 0;
+      for (const o of alive) {
+        const dx = o.x - e.x;
+        const dz = o.z - e.z;
+        if (dx * dx + dz * dz <= r2) {
+          n++;
+        }
+      }
+      if (n > bestCount) {
+        bestCount = n;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  enemyById(id: number): Enemy | null {
+    return this.enemies.find((e) => e.id === id) ?? null;
+  }
+
+  /** Applies damage after resistances and crit roll, plus hit reactions and control effects. */
+  damage(e: Enemy, amount: number, element: Element, opts: DamageOptions = {}): void {
+    if (e.state !== 'alive' || !(amount > 0)) {
       return;
     }
-    e.hp -= amount;
+    const mult = e.spec.resist[element];
+    const crit = this.rng.next() < this.critChance + (opts.critBonus ?? 0);
+    const dealt = amount * mult * (crit ? this.critMultiplier : 1);
+    e.hp -= dealt;
     e.flashT = HIT_FLASH_TIME;
-    this.events.push({ type: 'hit', kind: e.spec.kind });
+    e.squashT = SQUASH_TIME;
+    e.lastElement = element;
+    const control = e.spec.elite ? ELITE_CONTROL_SCALE : 1;
+    if (opts.knockback && !e.spec.elite) {
+      e.knockV += opts.knockback * KNOCK_DECAY;
+    }
+    if (opts.stun) {
+      e.stunT = Math.max(e.stunT, opts.stun * control);
+    }
+    if (opts.slow) {
+      e.slowAmount = Math.max(e.slowT > 0 ? e.slowAmount : 0, opts.slow.amount);
+      e.slowT = Math.max(e.slowT, opts.slow.time);
+    }
+    if (opts.freeze && !e.spec.freezeImmune) {
+      if (e.frozenT <= 0) {
+        this.events.push({ type: 'freeze', x: e.x, z: e.z });
+      }
+      e.frozenT = Math.max(e.frozenT, opts.freeze * control);
+    }
+    this.events.push({ type: 'hit', x: e.x, z: e.z, amount: dealt, crit: crit || mult > 1, element, elite: e.spec.elite });
     if (e.hp <= 0) {
-      this.kill(e, false);
+      this.kill(e);
     }
   }
 
-  private kill(e: Enemy, byContact: boolean): void {
-    e.state = 'dying';
-    e.deathT = 0;
-    e.hp = 0;
-    e.killedByContact = byContact;
-    if (byContact) {
-      this.contactKills++;
-      this.events.push({ type: 'kill', kind: e.spec.kind, combo: this.combo, byContact: true });
-      return;
+  explode(x: number, z: number, radius: number, damage: number, element: Element, opts: DamageOptions & { big?: boolean } = {}): void {
+    const big = opts.big ?? false;
+    this.explosions.push({ x, z, radius, element, big, t: 0 });
+    if (this.explosions.length > MAX_EXPLOSIONS) {
+      this.explosions.shift();
     }
-    this.kills++;
-    this.combo++;
-    this.comboT = COMBO_WINDOW;
-    if (this.combo === 20 || this.combo === 50 || this.combo === 100) {
-      this.events.push({ type: 'combo', count: this.combo });
-    }
-    this.events.push({ type: 'kill', kind: e.spec.kind, combo: this.combo, byContact: false });
-    this.pickupCoins += e.spec.gold;
-    this.gainXp(e.spec.xp);
-    if (e.spec.grantsOffer && !e.finale) {
-      this.pendingOffers++;
-      this.events.push({ type: 'levelUp', pending: this.pendingOffers });
-    }
-    this.removeSlams(e.id);
-  }
-
-  private gainXp(amount: number): void {
-    this.xp += amount;
-    while (this.xp >= xpForLevel(this.levelUps + 1)) {
-      this.xp -= xpForLevel(this.levelUps + 1);
-      this.levelUps++;
-      this.pendingOffers++;
-      this.events.push({ type: 'levelUp', pending: this.pendingOffers });
-    }
-  }
-
-  private loseSoldiers(amount: number, cause: 'contact' | 'slam'): void {
-    const before = this.count;
-    this.setCount(this.count - amount);
-    if (this.count < before) {
-      this.events.push({ type: 'squadLoss', amount: before - this.count, cause });
-    }
-  }
-
-  private moveEnemies(dt: number): void {
-    const reach = formationRadius(this.count);
+    this.events.push({ type: 'explosion', x, z, radius, element, big });
     for (const e of this.enemies) {
       if (e.state !== 'alive') {
         continue;
       }
-      if (e.spec.kind === 'grunt') {
-        this.moveGrunt(e, dt, reach);
-      } else {
-        this.moveElite(e, dt, reach);
-      }
-      if (this.count <= 0) {
-        return;
+      const reach = radius + e.spec.radius;
+      const dx = e.x - x;
+      const dz = e.z - z;
+      if (dx * dx + dz * dz <= reach * reach) {
+        this.damage(e, damage, element, opts);
       }
     }
   }
 
-  private moveGrunt(e: Enemy, dt: number, reach: number): void {
-    e.y -= e.spec.speed * dt;
-    const ahead = e.y - this.distance;
-    if (ahead < GRUNT_HOMING_RANGE) {
-      const step = GRUNT_HOMING_SPEED * dt;
-      e.x += clamp(this.squadX - e.x, -step, step);
+  chain(from: Enemy, count: number, range: number, damage: number, element: Element, opts: DamageOptions = {}): Enemy[] {
+    const visited = new Set<number>([from.id]);
+    const points = [from.x, from.z];
+    const hit: Enemy[] = [];
+    let cx = from.x;
+    let cz = from.z;
+    for (let i = 0; i < count; i++) {
+      let next: Enemy | null = null;
+      let bestD = range * range;
+      for (const e of this.enemies) {
+        if (e.state !== 'alive' || visited.has(e.id)) {
+          continue;
+        }
+        const d = (e.x - cx) ** 2 + (e.z - cz) ** 2;
+        if (d <= bestD) {
+          bestD = d;
+          next = e;
+        }
+      }
+      if (!next) {
+        break;
+      }
+      visited.add(next.id);
+      points.push(next.x, next.z);
+      cx = next.x;
+      cz = next.z;
+      hit.push(next);
+      this.damage(next, damage, element, opts);
     }
-    const half = LANE_INNER - e.spec.radius;
-    e.x = clamp(e.x, -half, half);
-    const r = reach + e.spec.radius;
-    const dx = e.x - this.squadX;
-    if (dx * dx + ahead * ahead < r * r) {
-      this.kill(e, true);
-      this.loseSoldiers(e.spec.weight, 'contact');
+    if (hit.length > 0) {
+      this.arcs.push({ points, t: 0 });
+      this.events.push({ type: 'chain', count: hit.length });
+    }
+    return hit;
+  }
+
+  addZone(zone: ZoneInit): void {
+    this.zones.push({ ...zone, id: this.nextId++, t: 0, tickT: 0 });
+  }
+
+  bolt(x: number, z: number): void {
+    this.bolts.push({ x, z, t: 0 });
+    this.events.push({ type: 'bolt', x, z });
+  }
+
+  castEvent(skill: string): void {
+    this.events.push({ type: 'skill', id: skill });
+  }
+
+  // ---- Enemies, wall and progression ----
+
+  private kill(e: Enemy): void {
+    e.state = 'dying';
+    e.deathT = 0;
+    e.hp = 0;
+    this.kills++;
+    this.combo++;
+    this.comboT = this.combat.comboWindow;
+    this.events.push({ type: 'kill', x: e.x, z: e.z, combo: this.combo, elite: e.spec.elite, enemy: e.spec.id, xp: e.spec.xp });
+    this.gainXp(e.spec.xp);
+    if (e.spec.elite) {
+      this.elitesKilled++;
+      const picks = this.rollRoulette();
+      for (let i = 0; i < picks; i++) {
+        this.pending.push('roulette');
+      }
+      this.events.push({ type: 'eliteKill', picks });
+      this.events.push({ type: 'hitStop', seconds: ELITE_HIT_STOP });
+    }
+  }
+
+  /** 精英轮盘: 1–3 consecutive picks with the configured weights (70% / 25% / 5%). */
+  rollRoulette(): number {
+    const weights = this.combat.eliteRouletteWeights;
+    const total = weights.reduce((s, w) => s + w, 0);
+    let roll = this.rng.next() * total;
+    for (let i = 0; i < weights.length; i++) {
+      roll -= weights[i] ?? 0;
+      if (roll < 0) {
+        return i + 1;
+      }
+    }
+    return weights.length;
+  }
+
+  /** Public for tests. */
+  gainXp(amount: number): void {
+    this.xp += amount;
+    while (this.xp >= this.xpToNext) {
+      this.xp -= this.xpToNext;
+      this.levelUps++;
+      this.pending.push('level');
+      this.events.push({ type: 'levelUp', level: this.levelUps + 1 });
+    }
+  }
+
+  /** Damage to the defense wall after armour. Public for tests. */
+  hitWall(amount: number, ranged = false): void {
+    if (this.outcome !== null || this.wallHp <= 0) {
       return;
     }
-    if (ahead < -(reach + 3)) {
-      e.state = 'dying';
-      e.deathT = CORPSE_TIME;
-      this.escaped++;
+    const dealt = Math.max(1, amount - this.meta.wallArmor);
+    this.wallHp = Math.max(0, this.wallHp - dealt);
+    this.events.push({ type: 'wallHit', amount: dealt, hp: this.wallHp, ranged });
+    if (this.wallHp <= 0) {
+      this.end('fail');
+      return;
+    }
+    if (!this.shockwaveFired && this.wallHp <= this.wallMax * this.combat.wall.shockwaveThreshold) {
+      this.fireShockwave();
     }
   }
 
-  private moveElite(e: Enemy, dt: number, reach: number): void {
-    const ahead = e.y - this.distance;
-    const r = reach + e.spec.radius;
-    const dx = e.x - this.squadX;
-    const touching = dx * dx + ahead * ahead < r * r;
-    if (!touching && ahead > 0) {
-      const near = e.spec.nearSpeed > 0 && ahead <= e.spec.nearDistance;
-      e.y -= (near ? e.spec.nearSpeed : e.spec.speed) * dt;
-    }
-    const step = ELITE_TRACK_SPEED * dt;
-    e.x = clamp(e.x + clamp(this.squadX - e.x, -step, step), -(LANE_INNER - e.spec.radius), LANE_INNER - e.spec.radius);
-
-    if (touching && e.spec.touchPeriod > 0) {
-      e.touchT += dt;
-      if (e.touchT >= e.spec.touchPeriod) {
-        e.touchT -= e.spec.touchPeriod;
-        this.loseSoldiers(e.spec.touchDamage, 'contact');
+  /** 防线冲击波 (AC-DL-03): once per run, knocks back non-boss enemies, damages and stuns them. */
+  private fireShockwave(): void {
+    const wall = this.combat.wall;
+    this.shockwaveFired = true;
+    this.shockwaveT = 0;
+    this.acid.length = 0;
+    this.events.push({ type: 'shockwave' });
+    this.events.push({ type: 'hitStop', seconds: SHOCKWAVE_HIT_STOP });
+    const damage = this.gunDamage * wall.shockwaveDamageMultiplier;
+    for (const e of this.enemies) {
+      if (e.state === 'alive') {
+        e.attacking = false;
+        this.damage(e, damage, 'electric', { knockback: wall.shockwaveKnockback, stun: wall.shockwaveStun });
       }
+    }
+  }
+
+  private moveEnemies(dt: number): void {
+    const minZ = this.combat.field.spawnZ - 2;
+    for (const e of this.enemies) {
+      if (e.state !== 'alive') {
+        continue;
+      }
+      if (e.slowT > 0) {
+        e.slowT -= dt;
+        if (e.slowT <= 0) {
+          e.slowAmount = 0;
+        }
+      }
+      if (e.knockV > 0) {
+        e.z = Math.max(minZ, e.z - e.knockV * dt);
+        e.knockV *= Math.exp(-KNOCK_DECAY * dt);
+        if (e.knockV < 0.05) {
+          e.knockV = 0;
+        }
+      }
+      if (e.frozenT > 0) {
+        e.frozenT = Math.max(0, e.frozenT - dt);
+        continue;
+      }
+      if (e.stunT > 0) {
+        e.stunT = Math.max(0, e.stunT - dt);
+        continue;
+      }
+      const stop = e.spec.range > 0 ? -e.spec.range : e.stopZ;
+      if (e.z < stop - 1e-6) {
+        e.attacking = false;
+        e.z = Math.min(stop, e.z + e.spec.speed * (1 - e.slowAmount) * dt);
+        if (e.z >= stop) {
+          e.attacking = true;
+          e.attackT = e.spec.attackInterval * 0.5;
+        }
+        continue;
+      }
+      e.attacking = true;
+      e.attackT -= dt;
+      if (e.attackT <= 0) {
+        e.attackT += e.spec.attackInterval;
+        this.attack(e);
+        if (this.outcome !== null) {
+          return;
+        }
+      }
+    }
+  }
+
+  private attack(e: Enemy): void {
+    if (e.spec.range > 0) {
+      this.acid.push({ x: e.x, z: e.z, vz: ACID_SPEED, damage: e.spec.attackDamage, alive: true });
+      this.events.push({ type: 'spit', x: e.x, z: e.z });
     } else {
-      e.touchT = 0;
+      this.hitWall(e.spec.attackDamage);
     }
+  }
 
-    if (e.spec.slamInterval > 0 && ahead < SLAM.startWithin) {
-      e.slamT += dt;
-      const warning = this.slams.find((s) => s.enemyId === e.id);
-      if (!warning && e.slamT >= e.spec.slamInterval - e.spec.warnTime) {
-        const side: -1 | 1 = this.squadX < 0 ? -1 : 1;
-        this.slams.push({ enemyId: e.id, side, t: 0, duration: e.spec.warnTime });
-        this.events.push({ type: 'slamWarn', side });
+  private moveAcid(dt: number): void {
+    for (const a of this.acid) {
+      if (!a.alive) {
+        continue;
+      }
+      a.z += a.vz * dt;
+      if (a.z >= ACID_HIT_Z) {
+        a.alive = false;
+        this.hitWall(a.damage, true);
       }
     }
+    let w = 0;
+    for (const a of this.acid) {
+      if (a.alive) {
+        this.acid[w++] = a;
+      }
+    }
+    this.acid.length = w;
+  }
+
+  private tickZones(dt: number): void {
+    for (const zone of this.zones) {
+      zone.t += dt;
+      zone.tickT -= dt;
+      while (zone.tickT <= 0 && zone.t <= zone.duration) {
+        zone.tickT += zone.tick;
+        for (const e of this.enemies) {
+          if (e.state !== 'alive') {
+            continue;
+          }
+          const reach = zone.radius + e.spec.radius * 0.5;
+          if ((e.x - zone.x) ** 2 + (e.z - zone.z) ** 2 <= reach * reach) {
+            this.damage(e, zone.damage, zone.element);
+          }
+        }
+      }
+    }
+    let w = 0;
+    for (const zone of this.zones) {
+      if (zone.t < zone.duration) {
+        this.zones[w++] = zone;
+      }
+    }
+    this.zones.length = w;
   }
 
   private tickTimers(dt: number): void {
-    for (let i = this.slams.length - 1; i >= 0; i--) {
-      const s = this.slams[i];
-      if (!s) {
-        continue;
-      }
-      s.t += dt;
-      if (s.t >= s.duration) {
-        this.slams.splice(i, 1);
-        const elite = this.enemies.find((e) => e.id === s.enemyId);
-        if (elite) {
-          elite.slamT = 0;
-        }
-        const hit = (this.squadX < 0 ? -1 : 1) === s.side && this.count > 0;
-        const amount = hit ? Math.max(SLAM.min, Math.round(this.count * SLAM.share)) : 0;
-        if (hit) {
-          this.skillHits++;
-          this.loseSoldiers(amount, 'slam');
-        }
-        this.events.push({ type: 'slam', side: s.side, hit, amount });
-      }
-    }
     for (const e of this.enemies) {
-      if (e.flashT > 0) {
-        e.flashT = Math.max(0, e.flashT - dt);
-      }
+      e.flashT = Math.max(0, e.flashT - dt);
+      e.squashT = Math.max(0, e.squashT - dt);
       if (e.state === 'dying') {
         e.deathT += dt;
       }
@@ -743,11 +1024,12 @@ export class Run {
       }
     }
     this.enemies.length = w;
-    for (const x of this.explosions) {
-      x.t += dt;
-    }
-    while (this.explosions.length > 0 && (this.explosions[0]?.t ?? 0) > 0.45) {
-      this.explosions.shift();
+    ageOut(this.explosions, dt, 0.5);
+    ageOut(this.arcs, dt, 0.14);
+    ageOut(this.bolts, dt, 0.12);
+    ageOut(this.muzzles, dt, 0.045);
+    if (this.shockwaveT >= 0) {
+      this.shockwaveT += dt;
     }
     if (this.comboT > 0) {
       this.comboT -= dt;
@@ -757,30 +1039,32 @@ export class Run {
     }
   }
 
-  private removeSlams(enemyId: number): void {
-    for (let i = this.slams.length - 1; i >= 0; i--) {
-      if (this.slams[i]?.enemyId === enemyId) {
-        this.slams.splice(i, 1);
-      }
-    }
-  }
-
   private resolve(): void {
     if (this.outcome !== null) {
       return;
     }
-    if (this.count <= 0) {
-      this.end('fail');
-      return;
-    }
-    if (this.inFinale && !this.enemies.some((e) => e.finale && e.state === 'alive')) {
+    if (this.nextSpawn >= this.schedule.length && !this.enemies.some((e) => e.state === 'alive')) {
       this.end('win');
     }
   }
 
   private end(outcome: Outcome): void {
+    if (this.outcome !== null) {
+      return;
+    }
     this.outcome = outcome;
-    this.slams.length = 0;
+    this.bursts.length = 0;
     this.events.push({ type: 'end', outcome });
   }
+}
+
+function ageOut(list: { t: number }[], dt: number, life: number): void {
+  let w = 0;
+  for (const item of list) {
+    item.t += dt;
+    if (item.t < life) {
+      list[w++] = item;
+    }
+  }
+  list.length = w;
 }

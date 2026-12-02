@@ -1,0 +1,86 @@
+[
+  {
+    "id": "thermobaric",
+    "name": "温压弹",
+    "element": "fire",
+    "cooldown": 5.0,
+    "blurb": "火球直飞最近尸群，爆炸 2.8 米、300% 枪伤并强击退",
+    "params": { "damage_multiplier": 3.0, "radius": 2.8, "speed": 16, "knockback": 1.6 },
+    "upgrades": [
+      {
+        "id": "blast",
+        "name": "爆炸强化",
+        "blurb": "温压弹爆炸范围 +50%，伤害 +60%",
+        "params": { "radius_bonus": 0.5, "damage_bonus": 0.6 }
+      },
+      {
+        "id": "fire_ring",
+        "name": "烈焰火圈",
+        "blurb": "爆炸后留下 3 秒燃烧区，每秒 80% 枪伤",
+        "params": { "duration": 3, "dps_multiplier": 0.8, "tick": 0.5 }
+      },
+      {
+        "id": "super_split",
+        "name": "超爆弹",
+        "blurb": "温压弹穿透 +1，爆炸分裂 3 颗小火球",
+        "params": { "pierce": 1, "fragments": 3, "fragment_radius": 1.4, "fragment_damage_multiplier": 1.2, "fragment_range": 3.5 }
+      }
+    ]
+  },
+  {
+    "id": "dry_ice",
+    "name": "干冰弹",
+    "element": "ice",
+    "cooldown": 4.5,
+    "blurb": "发射无限穿透的大型冰锥，180% 枪伤并减速 40%（2 秒）",
+    "params": { "damage_multiplier": 1.8, "slow": 0.4, "slow_time": 2, "speed": 22, "range": 30, "radius": 0.45 },
+    "upgrades": [
+      {
+        "id": "fan",
+        "name": "冰锥齐发",
+        "blurb": "额外发射 +2 道扇形冰锥",
+        "params": { "extra": 2, "spread_deg": 12 }
+      },
+      {
+        "id": "freeze",
+        "name": "极寒冻结",
+        "blurb": "命中冰冻 1.8 秒，可打断精英冲锋",
+        "params": { "freeze_time": 1.8 }
+      },
+      {
+        "id": "shatter",
+        "name": "寒冰爆裂",
+        "blurb": "命中第一个目标时向周围溅射 4 枚小冰片",
+        "params": { "shards": 4, "damage_multiplier": 0.6, "spread_deg": 40, "range": 6 }
+      }
+    ]
+  },
+  {
+    "id": "emp",
+    "name": "电磁穿刺",
+    "element": "electric",
+    "cooldown": 4.0,
+    "blurb": "天雷劈中高血量/近身敌人（260% 枪伤），连锁 3 个目标并麻痹 0.5 秒",
+    "params": { "damage_multiplier": 2.6, "chain_targets": 3, "chain_range": 4.5, "paralyze": 0.5 },
+    "upgrades": [
+      {
+        "id": "chain",
+        "name": "连锁强化",
+        "blurb": "连锁目标 +3，伤害 +50%",
+        "params": { "chain_targets": 3, "damage_bonus": 0.5 }
+      },
+      {
+        "id": "field",
+        "name": "高压电弧",
+        "blurb": "落雷处生成 2 秒电网持续电击周围",
+        "params": { "duration": 2, "radius": 2.2, "dps_multiplier": 1.2, "tick": 0.25 }
+      },
+      {
+        "id": "overcharge",
+        "name": "超频电容",
+        "blurb": "冷却 -25%，暴击率 +25%",
+        "params": { "cooldown_reduction": 0.25, "crit_bonus": 0.25 }
+      }
+    ]
+  }
+]

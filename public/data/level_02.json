@@ -1,0 +1,75 @@
+{
+  "level_index": 2,
+  "chapter": 1,
+  "title": "废弃立交",
+  "duration": 105,
+  "hp_multiplier": 1.18,
+  "grunt_total": 260,
+  "elite_hp": 2800,
+  "base_coins": 160,
+  "first_clear_blueprints": 6,
+  "featured": "行走 + 成群快跑僵尸 + 吐酸僵尸（远程）",
+  "recommend": "干冰控场 + 燃油/温压清群",
+  "theme": {
+    "ground": "#C7C1B5",
+    "lane": "#F2C14E",
+    "rail": "#5B6770",
+    "sky_top": "#4B9CD3",
+    "sky_horizon": "#E6DFD3",
+    "sun": "#FFF0D4",
+    "sun_intensity": 1.95,
+    "hemi": "#C9DCE6",
+    "hemi_intensity": 1.4
+  },
+  "waves": [
+    { "at": 0, "groups": [{ "enemy": "walker", "count": 14, "delay": 0, "over": 2 }] },
+    {
+      "at": 12,
+      "groups": [
+        { "enemy": "walker", "count": 22, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 12, "delay": 3, "over": 6 }
+      ]
+    },
+    {
+      "at": 26,
+      "groups": [
+        { "enemy": "walker", "count": 24, "delay": 0, "over": 10 },
+        { "enemy": "spitter", "count": 6, "delay": 2, "over": 8 },
+        { "enemy": "runner", "count": 10, "delay": 6, "over": 5 }
+      ]
+    },
+    {
+      "at": 41,
+      "groups": [
+        { "enemy": "walker", "count": 26, "delay": 0, "over": 10 },
+        { "enemy": "runner", "count": 12, "delay": 4, "over": 6 },
+        { "enemy": "elite", "count": 1, "delay": 5, "over": 0 }
+      ]
+    },
+    {
+      "at": 57,
+      "groups": [
+        { "enemy": "walker", "count": 24, "delay": 0, "over": 10 },
+        { "enemy": "spitter", "count": 8, "delay": 0, "over": 8 },
+        { "enemy": "runner", "count": 14, "delay": 5, "over": 6 }
+      ]
+    },
+    {
+      "at": 73,
+      "groups": [
+        { "enemy": "walker", "count": 22, "delay": 0, "over": 10 },
+        { "enemy": "runner", "count": 18, "delay": 2, "over": 8 },
+        { "enemy": "spitter", "count": 6, "delay": 4, "over": 6 }
+      ]
+    },
+    {
+      "at": 89,
+      "groups": [
+        { "enemy": "walker", "count": 20, "delay": 0, "over": 10 },
+        { "enemy": "runner", "count": 16, "delay": 3, "over": 8 },
+        { "enemy": "spitter", "count": 6, "delay": 0, "over": 6 },
+        { "enemy": "elite", "count": 2, "delay": 6, "over": 2 }
+      ]
+    }
+  ]
+}

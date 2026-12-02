@@ -1,34 +1,38 @@
 import {
-  BufferGeometry,
+  BoxGeometry,
   CapsuleGeometry,
   Color,
-  DynamicDrawUsage,
-  Euler,
-  InstancedMesh,
-  Matrix4,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PlaneGeometry,
-  Quaternion,
-  Vector3,
+  RingGeometry,
+  type BufferGeometry,
+  type Object3D,
   type Texture,
 } from 'three';
-import { CORPSE_TIME, HIT_FLASH_TIME, type Enemy } from '../core/sim';
+import type { EnemyModel } from '../core/enemies';
+import type { Enemy } from '../core/entities';
 import { paletteMaterial, type GeometryCache } from './assets';
-import { blobShadowTexture } from './squad-view';
-
-/** Death animation (web-asset-migration.md §3): fall back 90°, then shrink away within 0.35 s. */
-const FALL_TIME = 0.22;
-const DEATH_TIME = Math.min(0.35, CORPSE_TIME);
+import { Batch, blobShadowTexture, glowMaterial } from './batch';
+import { enemyPose, FLASH_BOOST } from './enemy-pose';
+import { PALETTE } from './palette';
 
 interface Breed {
-  match: (e: Enemy) => boolean;
+  model: EnemyModel;
   path: string;
-  mesh: InstancedMesh;
-  scale: number;
-  flashBoost: number;
+  batch: Batch;
+  fallback: number;
 }
 
+/** Head height above the feet at scale 1, for HP bars and floating numbers. */
+export const MODEL_HEIGHT: Record<EnemyModel, number> = { walker: 1.75, runner: 1.65, brute: 2.3 };
+
+const FROZEN = new Color(PALETTE.frozenTint);
+const SHOCKED = new Color(0xc9b8ff);
+const SLOWED = new Color(0xbdf3ff);
+const DEAD = new Color(0.75, 0.7, 0.7);
+const HALO = new Color(PALETTE.halo);
+const ICE = new Color(0x9fe9ff);
 const WHITE = new Color(1, 1, 1);
 
 function fallbackGeometry(height: number, radius: number): BufferGeometry {
@@ -38,55 +42,41 @@ function fallbackGeometry(height: number, radius: number): BufferGeometry {
 }
 
 /**
- * Zombies and elites: one InstancedMesh per model plus one shared blob-shadow InstancedMesh.
- * Walk sway/bob, hit flash (instanceColor boosted above white), hit lean and the death fall are
- * all instance-matrix / instance-colour updates, so batches never grow with the enemy count.
+ * Zombies by model (walker / runner / brute) as instanced batches. Per-enemy looks (spitter acid
+ * green, elite crimson, frozen ice blue, hit flash) are instanceColor only, so the number of draw
+ * calls never depends on the number or state of enemies.
  */
 export class EnemyView {
-  readonly shadows: InstancedMesh;
   private readonly breeds: Breed[];
-  private readonly matrix = new Matrix4();
-  private readonly position = new Vector3();
-  private readonly quaternion = new Quaternion();
-  private readonly euler = new Euler(0, 0, 0, 'YXZ');
-  private readonly scale = new Vector3();
+  private readonly shadows: Batch;
+  private readonly halos: Batch;
+  private readonly ice: Batch;
   private readonly color = new Color();
+  private readonly tint = new Color();
   private _glbLoaded = false;
 
   constructor() {
-    const walker = this.makeMesh(fallbackGeometry(1.6, 0.35), 0x7fae5a, 200);
-    const elite = this.makeMesh(fallbackGeometry(2.6, 0.9), 0x5f7d4a, 4);
-    this.breeds = [
-      { match: (e) => e.spec.kind === 'grunt', path: 'assets/models/enm_walker.glb', mesh: walker, scale: 1, flashBoost: 2.6 },
-      { match: (e) => e.spec.kind !== 'grunt', path: 'assets/models/enm_elite_brute.glb', mesh: elite, scale: 1, flashBoost: 2 },
-    ];
+    const make = (model: EnemyModel, h: number, r: number, color: number, capacity: number): Breed => ({
+      model,
+      path: `assets/models/${model === 'brute' ? 'enm_elite_brute' : `enm_${model}`}.glb`,
+      batch: new Batch(fallbackGeometry(h, r), new MeshLambertMaterial({ color, flatShading: true }), capacity),
+      fallback: color,
+    });
+    this.breeds = [make('walker', 1.7, 0.34, 0x7fae5a, 320), make('runner', 1.6, 0.3, 0x9b5a7a, 160), make('brute', 2.3, 0.7, 0x5f7d4a, 8)];
     const shadowMat = new MeshBasicMaterial({ map: blobShadowTexture(), transparent: true, depthWrite: false });
-    this.shadows = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat, 204);
-    this.shadows.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.shadows.frustumCulled = false;
-    this.shadows.renderOrder = -1;
-    this.shadows.count = 0;
+    this.shadows = new Batch(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat, 488);
+    this.shadows.mesh.renderOrder = -1;
+    this.halos = new Batch(new RingGeometry(0.78, 1, 6, 1).rotateX(-Math.PI / 2), glowMaterial(0.85), 8);
+    const iceMat = new MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, flatShading: true });
+    this.ice = new Batch(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), iceMat, 120);
   }
 
-  get meshes(): InstancedMesh[] {
-    return [this.shadows, ...this.breeds.map((b) => b.mesh)];
+  get objects(): Object3D[] {
+    return [this.shadows.mesh, ...this.breeds.map((b) => b.batch.mesh), this.halos.mesh, this.ice.mesh];
   }
 
   get glbLoaded(): boolean {
     return this._glbLoaded;
-  }
-
-  private makeMesh(geometry: BufferGeometry, color: number, capacity: number): InstancedMesh {
-    const mesh = new InstancedMesh(geometry, new MeshLambertMaterial({ color, flatShading: true }), capacity);
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    // Allocate instanceColor up front so the shader variant is compiled once.
-    for (let i = 0; i < capacity; i++) {
-      mesh.setColorAt(i, WHITE);
-    }
-    mesh.instanceColor?.setUsage(DynamicDrawUsage);
-    mesh.frustumCulled = false;
-    mesh.count = 0;
-    return mesh;
   }
 
   async load(cache: GeometryCache, palette: Texture | null): Promise<boolean> {
@@ -97,12 +87,11 @@ export class EnemyView {
         if (!geo) {
           return;
         }
-        const oldGeo = b.mesh.geometry;
-        const oldMat = b.mesh.material as MeshLambertMaterial;
-        b.mesh.geometry = geo;
-        b.mesh.material = paletteMaterial(palette, 0x7fae5a);
-        oldGeo.dispose();
-        oldMat.dispose();
+        const mesh = b.batch.mesh;
+        mesh.geometry.dispose();
+        (mesh.material as MeshLambertMaterial).dispose();
+        mesh.geometry = geo;
+        mesh.material = paletteMaterial(palette, b.fallback);
       });
       this._glbLoaded = true;
       return true;
@@ -112,72 +101,54 @@ export class EnemyView {
     }
   }
 
-  /** `enemies` in world space; `distance` maps world Y to view Z (the squad stands at Z = 0). */
-  update(enemies: readonly Enemy[], distance: number, time: number): void {
-    const counts = this.breeds.map(() => 0);
-    let shadows = 0;
+  update(enemies: readonly Enemy[], time: number): void {
+    for (const b of this.breeds) {
+      b.batch.begin();
+    }
+    this.shadows.begin();
+    this.halos.begin();
+    this.ice.begin();
     for (const e of enemies) {
-      const bi = this.breeds.findIndex((b) => b.match(e));
-      const breed = this.breeds[bi];
+      const breed = this.breeds.find((b) => b.model === e.spec.model);
       if (!breed) {
         continue;
       }
-      const slot = counts[bi] ?? 0;
-      if (slot >= breed.mesh.instanceMatrix.count) {
-        continue;
-      }
-      counts[bi] = slot + 1;
-      const z = -(e.y - distance);
-      const s = breed.scale * e.spec.visualScale;
-      const isElite = e.spec.kind !== 'grunt';
-      const flash = e.flashT / HIT_FLASH_TIME;
-      let pitch = 0;
-      let bob = 0;
-      let roll = 0;
-      let shrink = 1;
-      if (e.state === 'alive') {
-        const stride = isElite ? 3.2 : 6.5;
-        const phase = time * stride + e.phase;
-        bob = Math.abs(Math.sin(phase)) * (isElite ? 0.06 : 0.04);
-        roll = Math.sin(phase) * (isElite ? 0.06 : 0.105);
-        pitch = 0.22 * flash;
+      const pose = enemyPose(e, time);
+      const s = e.spec.scale;
+      const alive = e.state === 'alive';
+      this.tint.setHex(e.spec.tint);
+      if (!alive) {
+        this.color.copy(DEAD).multiply(this.tint);
       } else {
-        const t = e.deathT;
-        const fall = Math.min(1, t / FALL_TIME);
-        pitch = (Math.PI / 2) * (1 - (1 - fall) * (1 - fall));
-        shrink = t <= FALL_TIME ? 1 : Math.max(0, 1 - (t - FALL_TIME) / (DEATH_TIME - FALL_TIME));
+        this.color.copy(this.tint);
+        if (e.frozenT > 0) {
+          this.color.multiply(FROZEN);
+        } else if (e.stunT > 0 && Math.sin(time * 40) > 0) {
+          this.color.multiply(SHOCKED);
+        } else if (e.slowT > 0) {
+          this.color.multiply(SLOWED);
+        }
+        if (pose.flash > 0) {
+          this.color.lerp(WHITE, pose.flash).multiplyScalar(1 + (FLASH_BOOST - 1) * pose.flash);
+        }
       }
-      this.euler.set(pitch, Math.PI, roll);
-      this.quaternion.setFromEuler(this.euler);
-      this.position.set(e.x, bob, z);
-      this.scale.setScalar(s * shrink + 1e-4);
-      this.matrix.compose(this.position, this.quaternion, this.scale);
-      breed.mesh.setMatrixAt(slot, this.matrix);
-      if (e.state === 'alive' && flash > 0) {
-        this.color.setScalar(1 + (breed.flashBoost - 1) * flash);
-      } else if (e.state === 'dying') {
-        this.color.setRGB(0.75, 0.7, 0.7);
-      } else {
-        this.color.copy(WHITE);
+      breed.batch.push(e.x + pose.dx, pose.dy, e.z + pose.dz, Math.PI, pose.pitch, pose.roll, s * pose.sx, s * pose.sy, s * pose.sx, this.color);
+      const shadowScale = e.spec.radius * 2.6 * Math.min(pose.sx, 1);
+      this.shadows.push(e.x, 0.011, e.z, 0, 0, 0, shadowScale, 1, shadowScale);
+      if (alive && e.spec.elite) {
+        const r = e.spec.radius * 1.35;
+        this.halos.push(e.x, 0.05, e.z, time * 1.6, 0, 0, r, 1, r, HALO);
       }
-      breed.mesh.setColorAt(slot, this.color);
-
-      if (shadows < this.shadows.instanceMatrix.count) {
-        this.quaternion.identity();
-        this.position.set(e.x, 0.011, z);
-        this.scale.setScalar(e.spec.radius * 2.6 * shrink + 1e-4);
-        this.matrix.compose(this.position, this.quaternion, this.scale);
-        this.shadows.setMatrixAt(shadows++, this.matrix);
+      if (alive && e.frozenT > 0) {
+        const w = e.spec.radius * 2.1;
+        this.ice.push(e.x, 0, e.z, e.phase, 0, 0, w, 0.55 * s, w, ICE);
       }
     }
-    this.breeds.forEach((b, i) => {
-      b.mesh.count = counts[i] ?? 0;
-      b.mesh.instanceMatrix.needsUpdate = true;
-      if (b.mesh.instanceColor) {
-        b.mesh.instanceColor.needsUpdate = true;
-      }
-    });
-    this.shadows.count = shadows;
-    this.shadows.instanceMatrix.needsUpdate = true;
+    for (const b of this.breeds) {
+      b.batch.end();
+    }
+    this.shadows.end();
+    this.halos.end();
+    this.ice.end();
   }
 }

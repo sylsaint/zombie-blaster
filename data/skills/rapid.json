@@ -1,9 +1,0 @@
-{
-  "title": "急速射击",
-  "blurb": "射速 +15%",
-  "max_level": 5,
-  "magnitude": 0.15,
-  "core": false,
-  "spread_degrees": 0.0,
-  "effect": "rapid"
-}

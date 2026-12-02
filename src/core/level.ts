@@ -1,223 +1,160 @@
-/**
- * Level data types and a validating loader for data/levels/*.json.
- * The JSON keeps the snake_case keys of the original design tables; the loader maps them to camelCase.
- */
+import type { EnemySpec } from './enemies';
+import { arr, asObject, DataParseError, hexColor, num, obj, str } from './json';
 
-export const GATE_KINDS = ['add', 'multiply', 'subtract', 'weapon', 'fire_rate', 'divide'] as const;
-export type GateKind = (typeof GATE_KINDS)[number];
-
-export const GATE_SIDES = ['left', 'right', 'full'] as const;
-export type GateSide = (typeof GATE_SIDES)[number];
-
-export const EVENT_KINDS = ['wave', 'gate_group', 'elite', 'elite_wall', 'finale_elite', 'boss'] as const;
-export type EventKind = (typeof EVENT_KINDS)[number];
-
-export const FORMATIONS = ['line', 'wedge'] as const;
-export type Formation = (typeof FORMATIONS)[number];
-
-export const FINALES = ['elite', 'elite_wall', 'mini_boss', 'boss'] as const;
-export type Finale = (typeof FINALES)[number];
-
-/** Minimum metres between a wave and the next gate group, so gates are never hidden behind enemies. */
-export const GATE_CLEARANCE = 8;
-
-export interface GateSpec {
-  kind: GateKind;
-  amount: number;
-  side: GateSide;
+/** Per-level scene colours (docs/art/web-defense-art-spec.md §2.2). */
+export interface LevelTheme {
+  ground: number;
+  lane: number;
+  rail: number;
+  skyTop: number;
+  skyHorizon: number;
+  sun: number;
+  sunIntensity: number;
+  hemi: number;
+  hemiIntensity: number;
 }
 
-export interface LevelEvent {
-  /** Metres the squad has travelled when this beat triggers. */
-  distance: number;
-  kind: EventKind;
-  enemyId: string;
+export interface SpawnGroup {
+  enemy: string;
   count: number;
-  formation: Formation;
-  gates: GateSpec[];
+  /** Seconds after the wave starts before the first spawn of this group. */
+  delay: number;
+  /** Seconds the group's spawns are spread over. */
+  over: number;
 }
 
-export interface LevelRewards {
-  baseClearCoins: number;
-  starCoinMultipliers: number[];
-  firstClearParts: number;
-  threeStarChestCoinMultiplier: number;
-  threeStarChestParts: number;
-  threeStarChestPaidSeparately: boolean;
-  failCoinRatio: number;
+export interface Wave {
+  /** Seconds since the level started. */
+  at: number;
+  groups: SpawnGroup[];
 }
 
 export interface LevelData {
   levelIndex: number;
   chapter: number;
   title: string;
+  duration: number;
   hpMultiplier: number;
   gruntTotal: number;
-  gateGroupCount: number;
-  advanceEliteCount: number;
   eliteHp: number;
-  finale: Finale;
-  finaleEliteCount: number;
-  bossHp: number;
-  bossSummon: boolean;
-  expectedDps: number;
-  star2Headcount: number;
-  rewards: LevelRewards;
-  /** Sorted by ascending distance. */
-  events: LevelEvent[];
+  baseCoins: number;
+  firstClearBlueprints: number;
+  featured: string;
+  recommend: string;
+  theme: LevelTheme;
+  /** Sorted by `at`. */
+  waves: Wave[];
 }
 
-export class LevelParseError extends Error {
-  constructor(path: string, message: string) {
-    super(`${path}: ${message}`);
-    this.name = 'LevelParseError';
-  }
+export interface SpawnEntry {
+  t: number;
+  enemy: string;
+  wave: number;
 }
 
-type Json = Record<string, unknown>;
-
-function asObject(value: unknown, path: string): Json {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new LevelParseError(path, 'expected an object');
-  }
-  return value as Json;
-}
-
-function num(obj: Json, key: string, path: string, opts: { min?: number; integer?: boolean } = {}): number {
-  const value = obj[key];
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new LevelParseError(`${path}.${key}`, 'expected a finite number');
-  }
-  if (opts.integer && !Number.isInteger(value)) {
-    throw new LevelParseError(`${path}.${key}`, 'expected an integer');
-  }
-  if (opts.min !== undefined && value < opts.min) {
-    throw new LevelParseError(`${path}.${key}`, `expected >= ${opts.min}`);
-  }
-  return value;
-}
-
-function str(obj: Json, key: string, path: string): string {
-  const value = obj[key];
-  if (typeof value !== 'string') {
-    throw new LevelParseError(`${path}.${key}`, 'expected a string');
-  }
-  return value;
-}
-
-function bool(obj: Json, key: string, path: string): boolean {
-  const value = obj[key];
-  if (typeof value !== 'boolean') {
-    throw new LevelParseError(`${path}.${key}`, 'expected a boolean');
-  }
-  return value;
-}
-
-function oneOf<T extends string>(obj: Json, key: string, allowed: readonly T[], path: string): T {
-  const value = str(obj, key, path);
-  if (!(allowed as readonly string[]).includes(value)) {
-    throw new LevelParseError(`${path}.${key}`, `expected one of ${allowed.join(', ')}, got "${value}"`);
-  }
-  return value as T;
-}
-
-function arr(obj: Json, key: string, path: string): unknown[] {
-  const value = obj[key];
-  if (!Array.isArray(value)) {
-    throw new LevelParseError(`${path}.${key}`, 'expected an array');
-  }
-  return value;
-}
-
-function parseGate(raw: unknown, path: string): GateSpec {
-  const obj = asObject(raw, path);
+function parseGroup(raw: unknown, path: string): SpawnGroup {
+  const o = asObject(raw, path);
   return {
-    kind: oneOf(obj, 'kind', GATE_KINDS, path),
-    amount: num(obj, 'amount', path),
-    side: oneOf(obj, 'side', GATE_SIDES, path),
+    enemy: str(o, 'enemy', path),
+    count: num(o, 'count', path, { min: 1, integer: true }),
+    delay: num(o, 'delay', path, { min: 0 }),
+    over: num(o, 'over', path, { min: 0 }),
   };
 }
 
-function parseEvent(raw: unknown, path: string): LevelEvent {
-  const obj = asObject(raw, path);
-  const kind = oneOf(obj, 'kind', EVENT_KINDS, path);
-  const gates = arr(obj, 'gates', path).map((g, i) => parseGate(g, `${path}.gates[${i}]`));
-  const enemyId = str(obj, 'enemy_id', path);
-  if (kind === 'gate_group' && gates.length === 0) {
-    throw new LevelParseError(path, 'gate_group needs at least one gate');
-  }
-  if (kind !== 'gate_group' && enemyId === '') {
-    throw new LevelParseError(`${path}.enemy_id`, `${kind} needs an enemy_id`);
-  }
+function parseTheme(raw: Record<string, unknown>, path: string): LevelTheme {
   return {
-    distance: num(obj, 'distance', path, { min: 0 }),
-    kind,
-    enemyId,
-    count: num(obj, 'count', path, { min: 0, integer: true }),
-    formation: oneOf(obj, 'formation', FORMATIONS, path),
-    gates,
+    ground: hexColor(raw, 'ground', path),
+    lane: hexColor(raw, 'lane', path),
+    rail: hexColor(raw, 'rail', path),
+    skyTop: hexColor(raw, 'sky_top', path),
+    skyHorizon: hexColor(raw, 'sky_horizon', path),
+    sun: hexColor(raw, 'sun', path),
+    sunIntensity: num(raw, 'sun_intensity', path, { min: 0 }),
+    hemi: hexColor(raw, 'hemi', path),
+    hemiIntensity: num(raw, 'hemi_intensity', path, { min: 0 }),
   };
 }
 
-export function parseLevel(raw: unknown, source = 'level'): LevelData {
-  const obj = asObject(raw, source);
-  const events = arr(obj, 'events', source)
-    .map((e, i) => parseEvent(e, `${source}.events[${i}]`))
-    .sort((a, b) => a.distance - b.distance);
-  return {
-    levelIndex: num(obj, 'level_index', source, { min: 1, integer: true }),
-    chapter: num(obj, 'chapter', source, { min: 1, integer: true }),
-    title: str(obj, 'title', source),
-    hpMultiplier: num(obj, 'hp_multiplier', source, { min: 0 }),
-    gruntTotal: num(obj, 'grunt_total', source, { min: 0, integer: true }),
-    gateGroupCount: num(obj, 'gate_group_count', source, { min: 0, integer: true }),
-    advanceEliteCount: num(obj, 'advance_elite_count', source, { min: 0, integer: true }),
-    eliteHp: num(obj, 'elite_hp', source, { min: 0 }),
-    finale: oneOf(obj, 'finale', FINALES, source),
-    finaleEliteCount: num(obj, 'finale_elite_count', source, { min: 0, integer: true }),
-    bossHp: num(obj, 'boss_hp', source, { min: 0 }),
-    bossSummon: bool(obj, 'boss_summon', source),
-    expectedDps: num(obj, 'expected_dps', source, { min: 0 }),
-    star2Headcount: num(obj, 'star2_headcount', source, { min: 0, integer: true }),
-    rewards: {
-      baseClearCoins: num(obj, 'base_clear_coins', source, { min: 0 }),
-      starCoinMultipliers: arr(obj, 'star_coin_multipliers', source).map((v, i) => {
-        if (typeof v !== 'number' || !Number.isFinite(v)) {
-          throw new LevelParseError(`${source}.star_coin_multipliers[${i}]`, 'expected a finite number');
+/**
+ * Parses a level table. When `enemies` is given, every spawn must name a known enemy and the
+ * non-elite spawn count must equal `grunt_total`.
+ */
+export function parseLevel(raw: unknown, source = 'level', enemies?: ReadonlyMap<string, EnemySpec>): LevelData {
+  const o = asObject(raw, source);
+  const waves = arr(o, 'waves', source)
+    .map((w, i) => {
+      const path = `${source}.waves[${i}]`;
+      const wo = asObject(w, path);
+      const groups = arr(wo, 'groups', path).map((g, j) => parseGroup(g, `${path}.groups[${j}]`));
+      if (groups.length === 0) {
+        throw new DataParseError(path, 'a wave needs at least one group');
+      }
+      return { at: num(wo, 'at', path, { min: 0 }), groups };
+    })
+    .sort((a, b) => a.at - b.at);
+  if (waves.length === 0) {
+    throw new DataParseError(`${source}.waves`, 'a level needs at least one wave');
+  }
+  const level: LevelData = {
+    levelIndex: num(o, 'level_index', source, { min: 1, integer: true }),
+    chapter: num(o, 'chapter', source, { min: 1, integer: true }),
+    title: str(o, 'title', source),
+    duration: num(o, 'duration', source, { min: 1 }),
+    hpMultiplier: num(o, 'hp_multiplier', source, { min: 0.01 }),
+    gruntTotal: num(o, 'grunt_total', source, { min: 0, integer: true }),
+    eliteHp: num(o, 'elite_hp', source, { min: 1 }),
+    baseCoins: num(o, 'base_coins', source, { min: 0 }),
+    firstClearBlueprints: num(o, 'first_clear_blueprints', source, { min: 0, integer: true }),
+    featured: str(o, 'featured', source),
+    recommend: str(o, 'recommend', source),
+    theme: parseTheme(obj(o, 'theme', source), `${source}.theme`),
+    waves,
+  };
+  if (enemies) {
+    waves.forEach((w, i) =>
+      w.groups.forEach((g, j) => {
+        if (!enemies.has(g.enemy)) {
+          throw new DataParseError(`${source}.waves[${i}].groups[${j}].enemy`, `unknown enemy "${g.enemy}"`);
         }
-        return v;
       }),
-      firstClearParts: num(obj, 'first_clear_parts', source, { min: 0, integer: true }),
-      threeStarChestCoinMultiplier: num(obj, 'three_star_chest_coin_multiplier', source, { min: 0 }),
-      threeStarChestParts: num(obj, 'three_star_chest_parts', source, { min: 0, integer: true }),
-      threeStarChestPaidSeparately: bool(obj, 'three_star_chest_paid_separately', source),
-      failCoinRatio: num(obj, 'fail_coin_ratio', source, { min: 0 }),
-    },
-    events,
-  };
+    );
+    const grunts = countSpawns(level, enemies, false);
+    if (grunts !== level.gruntTotal) {
+      throw new DataParseError(`${source}.grunt_total`, `declares ${level.gruntTotal} but the waves spawn ${grunts}`);
+    }
+  }
+  return level;
 }
 
-export function gruntSpawnTotal(level: LevelData): number {
-  return level.events.filter((e) => e.kind === 'wave').reduce((sum, e) => sum + e.count, 0);
+/** Spawns of elite (`elite = true`) or regular (`elite = false`) enemies across all waves. */
+export function countSpawns(level: LevelData, enemies: ReadonlyMap<string, EnemySpec>, elite: boolean): number {
+  let n = 0;
+  for (const w of level.waves) {
+    for (const g of w.groups) {
+      if ((enemies.get(g.enemy)?.elite ?? false) === elite) {
+        n += g.count;
+      }
+    }
+  }
+  return n;
 }
 
-export function gateGroups(level: LevelData): LevelEvent[] {
-  return level.events.filter((e) => e.kind === 'gate_group');
+/** Elite spawns per wave index (0-based), for validating against progression.md. */
+export function eliteWaves(level: LevelData, enemies: ReadonlyMap<string, EnemySpec>): number[] {
+  return level.waves.map((w) => w.groups.reduce((n, g) => n + (enemies.get(g.enemy)?.elite ? g.count : 0), 0));
 }
 
-export function finaleDistance(level: LevelData): number {
-  return level.events.reduce((best, e) => Math.max(best, e.distance), 0);
-}
-
-/** True when a wave sits closer than GATE_CLEARANCE in front of a gate group. */
-export function waveInsideGateClearance(level: LevelData): boolean {
-  const gates = gateGroups(level);
-  return level.events.some(
-    (e) =>
-      e.kind === 'wave' &&
-      gates.some((g) => {
-        const gap = g.distance - e.distance;
-        return gap > 0 && gap < GATE_CLEARANCE;
-      }),
-  );
+/** Every individual spawn in time order. A group's spawns are spread evenly across its `over` window. */
+export function spawnSchedule(level: LevelData): SpawnEntry[] {
+  const out: SpawnEntry[] = [];
+  level.waves.forEach((w, wave) => {
+    for (const g of w.groups) {
+      for (let i = 0; i < g.count; i++) {
+        const frac = g.count > 1 ? i / (g.count - 1) : 0;
+        out.push({ t: w.at + g.delay + g.over * frac, enemy: g.enemy, wave });
+      }
+    }
+  });
+  return out.sort((a, b) => a.t - b.t || a.wave - b.wave);
 }

@@ -1,0 +1,188 @@
+import { AFFIX_IDS, type AffixId, type AffixSpec, type Rarity } from './affixes';
+import type { CombatConfig, Element } from './config';
+import type { Rng } from './rng';
+import type { SkillSpec } from './skills/types';
+
+export type CardKind = 'affix' | 'skill' | 'upgrade';
+
+/** One level-up choice. Ids: `affix:<id>`, `skill:<id>`, `upgrade:<skill>:<upgrade>`. */
+export interface Card {
+  id: string;
+  kind: CardKind;
+  rarity: Rarity;
+  title: string;
+  blurb: string;
+  /** Current level (affixes) or 0 for one-off cards. */
+  level: number;
+  maxLevel: number;
+  /** Skill a `skill` / `upgrade` card belongs to, or that an elemental affix needs. */
+  skill: string | null;
+  element: Element | null;
+}
+
+/** What the card pool needs to know about the run's build. */
+export interface BuildView {
+  affixLevel(id: AffixId): number;
+  hasSkill(id: string): boolean;
+  readonly skillCount: number;
+  hasUpgrade(skill: string, upgrade: string): boolean;
+  /** Wall HP / max HP, for the defense-repair weighting. */
+  readonly wallRatio: number;
+}
+
+export interface CardTables {
+  combat: Pick<CombatConfig, 'maxActiveSkills'>;
+  affixes: ReadonlyMap<AffixId, AffixSpec>;
+  skills: ReadonlyMap<string, SkillSpec>;
+}
+
+interface Weighted {
+  card: Card;
+  weight: number;
+}
+
+const RARITY_WEIGHT: Record<Rarity, number> = { blue: 1, purple: 1, gold: 0.8 };
+const ELEMENTAL_AFFIX_WEIGHT = 1.3;
+const NEW_SKILL_WEIGHT = 1.4;
+const UPGRADE_WEIGHT = 1.1;
+/** First level-up guarantee (combat-and-skills.md §2): a new active skill or one of these. */
+const FIRST_PICK_AFFIXES: readonly AffixId[] = ['burst', 'volley', 'split'];
+
+function repairWeight(wallRatio: number): number {
+  if (wallRatio < 0.5) {
+    return 3;
+  }
+  return wallRatio < 0.75 ? 1 : 0;
+}
+
+/**
+ * Every card that may be offered right now with its draw weight. Maxed affixes, learned skills,
+ * picked upgrades, elemental affixes without their skill (AC-SK-03) and new skills beyond the
+ * active-skill cap (AC-SK-02) are left out. Weight 0 means "only if nothing else is left".
+ */
+export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] {
+  const out: Weighted[] = [];
+  for (const id of AFFIX_IDS) {
+    const spec = tables.affixes.get(id);
+    if (!spec) {
+      continue;
+    }
+    const level = build.affixLevel(id);
+    if (level >= spec.maxLevel) {
+      continue;
+    }
+    if (spec.requires !== null && !build.hasSkill(spec.requires)) {
+      continue;
+    }
+    const skill = spec.requires !== null ? tables.skills.get(spec.requires) : undefined;
+    const weight = id === 'repair' ? repairWeight(build.wallRatio) : spec.requires !== null ? ELEMENTAL_AFFIX_WEIGHT : RARITY_WEIGHT[spec.rarity];
+    out.push({
+      weight,
+      card: {
+        id: `affix:${id}`,
+        kind: 'affix',
+        rarity: spec.rarity,
+        title: spec.name,
+        blurb: spec.blurb,
+        level,
+        maxLevel: spec.maxLevel,
+        skill: spec.requires,
+        element: skill?.element ?? null,
+      },
+    });
+  }
+  const canLearn = build.skillCount < tables.combat.maxActiveSkills;
+  for (const skill of tables.skills.values()) {
+    if (!build.hasSkill(skill.id)) {
+      if (canLearn) {
+        out.push({
+          weight: NEW_SKILL_WEIGHT,
+          card: { id: `skill:${skill.id}`, kind: 'skill', rarity: 'gold', title: skill.name, blurb: skill.blurb, level: 0, maxLevel: 1, skill: skill.id, element: skill.element },
+        });
+      }
+      continue;
+    }
+    for (const up of skill.upgrades) {
+      if (!build.hasUpgrade(skill.id, up.id)) {
+        out.push({
+          weight: UPGRADE_WEIGHT,
+          card: {
+            id: `upgrade:${skill.id}:${up.id}`,
+            kind: 'upgrade',
+            rarity: 'purple',
+            title: `${skill.name}·${up.name}`,
+            blurb: up.blurb,
+            level: 0,
+            maxLevel: 1,
+            skill: skill.id,
+            element: skill.element,
+          },
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function takeWeighted(rng: Rng, pool: Weighted[]): Card | null {
+  const total = pool.reduce((s, w) => s + w.weight, 0);
+  if (pool.length === 0) {
+    return null;
+  }
+  let roll = rng.next() * total;
+  let index = pool.length - 1;
+  if (total > 0) {
+    for (let i = 0; i < pool.length; i++) {
+      roll -= pool[i]?.weight ?? 0;
+      if (roll < 0) {
+        index = i;
+        break;
+      }
+    }
+  } else {
+    index = rng.int(pool.length);
+  }
+  const [picked] = pool.splice(index, 1);
+  return picked?.card ?? null;
+}
+
+function isFirstPick(card: Card): boolean {
+  return card.kind === 'skill' || FIRST_PICK_AFFIXES.some((id) => card.id === `affix:${id}`);
+}
+
+/**
+ * Draws up to `count` distinct cards. The first offer of a run always holds at least one new
+ * active skill or 连发 / 齐射 / 分裂. Zero-weight cards only fill slots nothing else can.
+ */
+export function drawOffer(rng: Rng, tables: CardTables, build: BuildView, first: boolean, count = 3): Card[] {
+  const all = eligibleCards(tables, build);
+  const live = all.filter((w) => w.weight > 0);
+  const spare = all.filter((w) => w.weight <= 0);
+  const picked: Card[] = [];
+  if (first) {
+    const core = live.filter((w) => isFirstPick(w.card));
+    const card = takeWeighted(rng, core);
+    if (card) {
+      picked.push(card);
+      live.splice(
+        live.findIndex((w) => w.card.id === card.id),
+        1,
+      );
+    }
+  }
+  while (picked.length < count) {
+    const card = takeWeighted(rng, live.length > 0 ? live : spare);
+    if (!card) {
+      break;
+    }
+    picked.push(card);
+  }
+  // Shuffle so the guaranteed card is not always on the left.
+  for (let i = picked.length - 1; i > 0; i--) {
+    const j = rng.int(i + 1);
+    const a = picked[i] as Card;
+    picked[i] = picked[j] as Card;
+    picked[j] = a;
+  }
+  return picked;
+}
