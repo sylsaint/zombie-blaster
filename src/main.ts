@@ -43,6 +43,8 @@ const GRANTS = (new URLSearchParams(window.location.search).get('grant') ?? '')
  * and keeps it alive until the charge stun (iron) so the e2e can see the telegraph.
  */
 const DRILL = new URLSearchParams(window.location.search).get('drill');
+/** `?hold=bolt` freezes the sim once a sky bolt is in its bright strike window, so a screenshot can catch the pillar. */
+const HOLD = new URLSearchParams(window.location.search).get('hold');
 
 const store = new SaveStore();
 const audio = new AudioEngine(BASE);
@@ -467,6 +469,10 @@ function skillSlots(g: Game): SkillSlot[] {
 
 const bars: HpBar[] = [];
 
+function holdReleased(): boolean {
+  return (window as Window & { __ZB_RELEASE_HOLD__?: boolean }).__ZB_RELEASE_HOLD__ === true;
+}
+
 function frame(now: number): void {
   const real = Math.min(Math.max((now - last) / 1000, 0), 0.25);
   last = now;
@@ -476,11 +482,18 @@ function frame(now: number): void {
     return;
   }
   const scale = g.timeScale;
-  let remaining = real * SPEED;
-  while (remaining > 1e-6) {
-    const step = Math.min(remaining, MAX_STEP);
-    g.update(step);
-    remaining -= step;
+  const strike = HOLD === 'bolt' && !holdReleased() && g.run.bolts.some((bolt) => bolt.t >= 0.18 && bolt.t <= 0.28);
+  if (!strike) {
+    let remaining = real * SPEED;
+    // Creep while a bolt is charging so a long frame cannot skip the bright strike.
+    if (HOLD === 'bolt' && !holdReleased() && g.run.bolts.some((bolt) => bolt.t < 0.18)) {
+      remaining = Math.min(remaining, 0.02);
+    }
+    while (remaining > 1e-6) {
+      const step = Math.min(remaining, MAX_STEP);
+      g.update(step);
+      remaining -= step;
+    }
   }
   if (DRILL === 'iron' || DRILL === 'mutant') {
     const boss = g.run.boss();
@@ -595,6 +608,7 @@ exposeDebug(() => {
     bombersAlive: run?.enemies.filter((e) => e.state === 'alive' && e.spec.role === 'bomber').length ?? 0,
     rams: run?.projectiles.filter((p) => p.alive && p.kind === 'ram').length ?? 0,
     bolts: run?.bolts.length ?? 0,
+    boltAge: run && run.bolts.length > 0 ? run.bolts.reduce((max, bolt) => Math.max(max, bolt.t), 0) : -1,
     zones: run?.zones.length ?? 0,
   };
 });

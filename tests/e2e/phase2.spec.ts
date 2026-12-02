@@ -315,22 +315,21 @@ test('level 6 chapter boss reaches a rage phase and speeds the BGM', async ({ pa
 test('the first upgrade shows a gun affix and a skill, then lightning falls from the sky', async ({ page }) => {
   test.setTimeout(60_000);
   const problems = watchProblems(page);
-  await page.goto('./?grant=emp');
+  await page.goto('./?grant=emp&hold=bolt');
   await waitForBoot(page);
   await tapSettled(page, 'start-btn');
-  let shotBolt = false;
+  // `hold=bolt` freezes the sim once the pillar is in its bright window (after the 120 ms charge).
   await expect
     .poll(async () => {
       const d = await debug(page);
-      if (d.screen === 'playing' && d.bolts > 0 && !shotBolt) {
-        shotBolt = true;
-        await page.waitForTimeout(160);
-        await shot(page, 'lightning-strike.png');
-      }
-      return d.screen === 'upgrade';
-    }, { timeout: 20_000, intervals: [40] })
+      return d.screen === 'playing' && d.bolts > 0 && d.boltAge >= 0.18 && d.boltAge <= 0.28;
+    }, { timeout: 20_000, intervals: [30] })
     .toBe(true);
-  expect(shotBolt).toBe(true);
+  await shot(page, 'lightning-strike.png');
+  await page.evaluate(() => {
+    (window as Window & { __ZB_RELEASE_HOLD__?: boolean }).__ZB_RELEASE_HOLD__ = true;
+  });
+  await expect.poll(async () => (await debug(page)).screen, { timeout: 20_000 }).toBe('upgrade');
   const offer = (await debug(page)).offer;
   const quality = ['affix:burst', 'affix:volley', 'affix:split'];
   expect(offer.some((id) => quality.includes(id))).toBe(true);

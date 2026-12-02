@@ -67,6 +67,8 @@ export interface ZbDebug {
   readonly bombersAlive: number;
   readonly rams: number;
   readonly bolts: number;
+  /** Age in seconds of the active sky bolt (the oldest if several overlap), or -1. */
+  readonly boltAge: number;
   readonly zones: number;
 }
 
@@ -82,7 +84,7 @@ const KEYS = [
   'skills', 'affixes', 'gunLevel', 'timeScale', 'hitStopping', 'result', 'stars', 'coins', 'blueprints', 'unlocked', 'paused',
   'audioUnlocked', 'audioState', 'sfxLoaded', 'bgmLoaded', 'bgmPlaying', 'bgmRate', 'muted', 'shake', 'trauma',
   'damageNumbers', 'particles', 'drawCalls', 'rendererReady', 'glbLoaded', 'wallGlbLoaded', 'dataReady',
-  'bossPhase', 'bossWindup', 'bossWindupKind', 'bossVulnerable', 'bossRage', 'airAlive', 'bombersAlive', 'rams', 'bolts', 'zones',
+  'bossPhase', 'bossWindup', 'bossWindupKind', 'bossVulnerable', 'bossRage', 'airAlive', 'bombersAlive', 'rams', 'bolts', 'boltAge', 'zones',
 ] as const satisfies readonly (keyof ZbDebug)[];
 
 /** Publishes a frozen, getter-only view of live state on window.__ZB_DEBUG__ for automated tests. */
