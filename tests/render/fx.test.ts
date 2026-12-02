@@ -11,7 +11,7 @@ import { BULLET_COLORS, PALETTE } from '../../src/render/palette';
 import { PARTICLE_POOL, ParticlePool } from '../../src/render/particles';
 import { Shake, TRAUMA_CAP } from '../../src/render/shake';
 import { CRITICAL_HZ, wallState, wallTint } from '../../src/render/wall-view';
-import { levelRun, play } from '../helpers/data';
+import { emptyRun, levelRun, play } from '../helpers/data';
 
 function fakeCtx(): Ctx2D & { texts: string[] } {
   const texts: string[] = [];
@@ -172,6 +172,23 @@ describe('AC-FX-03 · hit feedback without new materials', () => {
       expect(enemies.objects.length + effects.objects.length).toBe(count);
       expect(materials([...enemies.objects, ...effects.objects])).toEqual(before);
     });
+  });
+});
+
+describe('AC-FX-04 · combo pitch counter', () => {
+  it('counts consecutive kills and resets 1.8 s after the last one', () => {
+    const run = emptyRun();
+    for (let i = 0; i < 9; i++) {
+      const e = run.spawnEnemy('walker', { x: 0, z: -10 });
+      run.damage(e, 1e6, 'physical');
+    }
+    const combos = run.events.flatMap((e) => (e.type === 'kill' ? [e.combo] : []));
+    expect(combos).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(run.combo).toBe(9);
+    play(run, 1.7);
+    expect(run.combo).toBe(9);
+    play(run, 0.2);
+    expect(run.combo).toBe(0);
   });
 });
 
