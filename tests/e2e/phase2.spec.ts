@@ -297,7 +297,7 @@ test('level 6 chapter boss reaches a rage phase and speeds the BGM', async ({ pa
     startCore: 'thermobaric',
     settings: { muted: true, shake: false },
   });
-  await page.goto('./?speed=4&grant=dry_ice,emp,armored_car');
+  await page.goto('./?speed=4&grant=dry_ice,emp,armored_car&drill=mutant');
   await waitForBoot(page);
   await tapSettled(page, 'start-btn');
   const spawned = await pump(page, (d) => d.bossPhase >= 1, 180_000);

@@ -38,7 +38,10 @@ const GRANTS = (new URLSearchParams(window.location.search).get('grant') ?? '')
   .split(',')
   .map((id) => id.trim())
   .filter((id) => id.length > 0);
-/** `?drill=iron` drops the level-3 boss to phase 2 as soon as it appears, for the telegraph test. */
+/**
+ * `?drill=iron` or `?drill=mutant` drops that boss under its rage threshold when it appears,
+ * and keeps it alive until the charge stun (iron) so the e2e can see the telegraph.
+ */
 const DRILL = new URLSearchParams(window.location.search).get('drill');
 
 const store = new SaveStore();
@@ -479,14 +482,15 @@ function frame(now: number): void {
     g.update(step);
     remaining -= step;
   }
-  if (DRILL === 'iron') {
+  if (DRILL === 'iron' || DRILL === 'mutant') {
     const boss = g.run.boss();
-    if (boss && boss.spec.boss === 'iron') {
+    if (boss && boss.spec.boss === DRILL) {
+      const gate = DRILL === 'iron' ? 0.49 : 0.64;
       if (!drilled) {
-        boss.hp = Math.min(boss.hp, boss.maxHp * 0.49);
+        boss.hp = Math.min(boss.hp, boss.maxHp * gate);
         drilled = true;
-      } else if (boss.bossPhase >= 2 && boss.vulnerableT <= 0) {
-        boss.hp = Math.max(boss.hp, boss.maxHp * 0.35);
+      } else if (boss.bossPhase >= 2 && boss.vulnerableT <= 0 && boss.hp < boss.maxHp * 0.4) {
+        boss.hp = boss.maxHp * 0.4;
       }
     }
   }
