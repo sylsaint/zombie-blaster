@@ -25,7 +25,24 @@ import { EMP_CHARGE, type Run } from '../core/sim';
 import type { Projectile } from '../core/entities';
 import { paletteMaterial } from './assets';
 import { Batch, glowMaterial } from './batch';
-import { BULLET_COLORS, PALETTE } from './palette';
+import {
+  BULLET_HEAD_CAPACITY,
+  BULLET_SHARD_SCALE,
+  BULLET_TRAIL_CAPACITY,
+  TRAIL_FADE,
+  TRAIL_LENGTH_BASE,
+  bulletColors,
+  bulletHeadGeometry,
+  bulletHeadMaterial,
+  bulletTrailGeometry,
+  bulletTrailMaterial,
+  diameterScale,
+  flightYaw,
+  tracerTexture,
+  trailCenterBack,
+  trailSpan,
+} from './bullet-visual';
+import { PALETTE } from './palette';
 import type { ParticlePool } from './particles';
 import { skyBoltSpans, strikeRing, BLOOM_LIFE, type BoltSpan } from './sky-bolt';
 
@@ -75,8 +92,25 @@ function dashedRing(): BufferGeometry {
  * Every transient combat visual. Each family is one instanced batch (or one mesh), all materials
  * are created here once, and intensity fades are done with instance colours on additive materials.
  */
+interface RoundSnap {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  shard: boolean;
+  gunLevel: number;
+  headColor: number;
+  trailColor: number;
+}
+
+interface RoundGhost {
+  snap: RoundSnap;
+  t: number;
+}
+
 export class EffectsView {
-  private readonly bullets: Batch;
+  private readonly bulletHeads: Batch;
+  private readonly bulletTrails: Batch;
   private readonly fireShells: Batch;
   private readonly fireCores: Batch;
   private readonly icicles: Batch;
@@ -108,9 +142,17 @@ export class EffectsView {
   private readonly c2 = new Color();
   private readonly tip = new Vector3();
   private emberAcc = 0;
+  private readonly rounds = new Map<number, RoundSnap>();
+  private readonly roundGhosts: RoundGhost[] = [];
+  private readonly moteMark = new Map<number, number>();
+  private roundRun: Run | null = null;
 
   constructor(private readonly particles: ParticlePool) {
-    this.bullets = new Batch(new BoxGeometry(0.28, 0.28, 2), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 960);
+    this.bulletHeads = new Batch(bulletHeadGeometry(), bulletHeadMaterial(), BULLET_HEAD_CAPACITY);
+    this.bulletHeads.mesh.name = 'bullet-head';
+    this.bulletTrails = new Batch(bulletTrailGeometry(), bulletTrailMaterial(tracerTexture()), BULLET_TRAIL_CAPACITY);
+    this.bulletTrails.mesh.name = 'bullet-trail';
+    this.bulletTrails.mesh.renderOrder = 2;
     this.fireShells = new Batch(new IcosahedronGeometry(0.85, 1), glowMaterial(0.9), 24);
     this.fireCores = new Batch(new IcosahedronGeometry(0.42, 1), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 24);
     this.icicles = new Batch(new ConeGeometry(0.55, 2.6, 5).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xffffff, fog: false }), 64);
@@ -194,7 +236,8 @@ export class EffectsView {
     return [
       this.discs.mesh,
       this.rings.mesh,
-      this.bullets.mesh,
+      this.bulletTrails.mesh,
+      this.bulletHeads.mesh,
       this.fireShells.mesh,
       this.fireCores.mesh,
       this.icicles.mesh,
@@ -222,7 +265,13 @@ export class EffectsView {
   update(run: Run | null, muzzle: Vector3, time: number, dt: number): void {
     this.strikeDark.visible = false;
     this.strikeCyan.visible = false;
-    const batches = [this.bullets, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.boltSilhouette, this.arcs, this.acid, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
+    if (run !== this.roundRun) {
+      this.roundRun = run;
+      this.rounds.clear();
+      this.roundGhosts.length = 0;
+      this.moteMark.clear();
+    }
+    const batches = [this.bulletHeads, this.bulletTrails, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.boltSilhouette, this.arcs, this.acid, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
     for (const b of batches) {
       b.begin();
     }
@@ -261,24 +310,13 @@ export class EffectsView {
     if (emit) {
       this.emberAcc = 0;
     }
+    this.syncRounds(run, dt);
     for (const p of run.projectiles) {
       if (!p.alive) {
         continue;
       }
       const yaw = -heading(p);
       switch (p.kind) {
-        case 'bullet':
-        case 'shard': {
-          const blast = p.gun?.blast ?? false;
-          this.c.setHex(p.kind === 'shard' ? PALETTE.shard : blast ? PALETTE.blastRound : BULLET_COLORS[p.element]);
-          const gun = run.gunLevel;
-          const thick = p.kind === 'shard' ? 0.75 : gun >= 5 ? 1.43 : gun >= 1 ? 1.21 : 1;
-          this.bullets.push(p.x, BULLET_Y, p.z, yaw, 0, 0, thick, thick, p.kind === 'shard' ? 0.7 : 1, this.c);
-          const speed = Math.hypot(p.vx, p.vz) || 1;
-          this.c.multiplyScalar(0.4);
-          this.bullets.push(p.x - (p.vx / speed) * 0.9, BULLET_Y, p.z - (p.vz / speed) * 0.9, yaw, 0, 0, thick * 0.65, thick * 0.65, 0.4, this.c);
-          break;
-        }
         case 'fireball':
         case 'ember': {
           const s = p.kind === 'ember' ? 0.45 : 1;
@@ -321,6 +359,96 @@ export class EffectsView {
           break;
         }
       }
+    }
+  }
+
+  /** Live heads, live tracers, and 80 ms ghosts for rounds that died since the previous frame. */
+  private syncRounds(run: Run, dt: number): void {
+    for (const ghost of this.roundGhosts) {
+      ghost.t += dt;
+    }
+    const seen = new Set<number>();
+    for (const p of run.projectiles) {
+      if (!p.alive || (p.kind !== 'bullet' && p.kind !== 'shard')) {
+        continue;
+      }
+      seen.add(p.id);
+      const blast = p.gun?.blast ?? false;
+      const colors = bulletColors(p.element, blast);
+      const snap: RoundSnap = {
+        x: p.x,
+        z: p.z,
+        vx: p.vx,
+        vz: p.vz,
+        shard: p.kind === 'shard',
+        gunLevel: run.gunLevel,
+        headColor: colors.head,
+        trailColor: colors.trail,
+      };
+      this.rounds.set(p.id, snap);
+      this.drawRound(snap, 1, true);
+      this.mote(p);
+    }
+    for (const [id, snap] of this.rounds) {
+      if (seen.has(id)) {
+        continue;
+      }
+      this.roundGhosts.push({ snap, t: dt });
+      this.rounds.delete(id);
+      this.moteMark.delete(id);
+    }
+    let w = 0;
+    for (const ghost of this.roundGhosts) {
+      if (ghost.t < TRAIL_FADE) {
+        this.roundGhosts[w++] = ghost;
+      }
+    }
+    this.roundGhosts.length = w;
+    for (const ghost of this.roundGhosts) {
+      const fade = 1 - ghost.t / TRAIL_FADE;
+      if (fade > 0) {
+        this.drawRound(ghost.snap, fade, false);
+      }
+    }
+  }
+
+  /** `fade` is 1 for a live tracer and falls to 0 over TRAIL_FADE after the head is dropped. */
+  private drawRound(snap: RoundSnap, fade: number, head: boolean): void {
+    const yaw = flightYaw(snap.vx, snap.vz);
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    if (head) {
+      const d = diameterScale(snap.gunLevel, snap.shard);
+      this.c.setHex(snap.headColor);
+      this.bulletHeads.push(snap.x, BULLET_Y, snap.z, yaw, 0, 0, d, d, 1, this.c);
+    }
+    const len = trailSpan(Math.hypot(snap.vx, snap.vz), snap.shard) * fade;
+    if (!(len > 0.015)) {
+      return;
+    }
+    const back = trailCenterBack(len);
+    this.c.setHex(snap.trailColor).multiplyScalar(fade);
+    const w = snap.shard ? BULLET_SHARD_SCALE : 1;
+    this.bulletTrails.push(snap.x - fx * back, BULLET_Y, snap.z - fz * back, yaw, 0, 0, w, 1, len / TRAIL_LENGTH_BASE, this.c);
+  }
+
+  /** Sparse fire embers and the occasional electric spark. Ice stays a pale tracer. */
+  private mote(p: Projectile): void {
+    if (p.kind === 'shard' || p.traveled < 5) {
+      return;
+    }
+    const mark = Math.floor(p.traveled / 5);
+    if (this.moteMark.get(p.id) === mark) {
+      return;
+    }
+    this.moteMark.set(p.id, mark);
+    const yaw = flightYaw(p.vx, p.vz);
+    const x = p.x - Math.sin(yaw) * 0.35;
+    const z = p.z - Math.cos(yaw) * 0.35;
+    if (p.element === 'fire' || (p.gun?.blast && p.element === 'physical')) {
+      this.particles.burst('ember', x, BULLET_Y, z, 1);
+    } else if (p.element === 'electric' && mark % 2 === 0) {
+      this.particles.burst('electric', x, BULLET_Y, z, 1);
     }
   }
 
