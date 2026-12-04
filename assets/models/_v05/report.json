@@ -1,0 +1,192 @@
+[
+  {
+    "name": "chr_soldier_a",
+    "tris": 954,
+    "budget": 1500,
+    "flag": "OK",
+    "height": 1.621,
+    "ymin": 0.0,
+    "fwd": 0.61,
+    "width": 0.919
+  },
+  {
+    "name": "chr_soldier_b",
+    "tris": 1138,
+    "budget": 1500,
+    "flag": "OK",
+    "height": 1.607,
+    "ymin": 0.0,
+    "fwd": 0.61,
+    "width": 0.919
+  },
+  {
+    "name": "chr_soldier_c",
+    "tris": 1240,
+    "budget": 1500,
+    "flag": "OK",
+    "height": 1.798,
+    "ymin": 0.0,
+    "fwd": 0.61,
+    "width": 0.95
+  },
+  {
+    "name": "enm_armored",
+    "tris": 484,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.407,
+    "ymin": 0.0,
+    "fwd": 0.341,
+    "width": 0.988
+  },
+  {
+    "name": "enm_armored_lod1",
+    "tris": 170,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.407,
+    "ymin": 0.0,
+    "fwd": 0.334,
+    "width": 1.008
+  },
+  {
+    "name": "enm_bomber",
+    "tris": 398,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.745,
+    "ymin": 0.0,
+    "fwd": 0.349,
+    "width": 0.764
+  },
+  {
+    "name": "enm_bomber_lod1",
+    "tris": 190,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.702,
+    "ymin": 0.0,
+    "fwd": 0.341,
+    "width": 0.777
+  },
+  {
+    "name": "enm_fire",
+    "tris": 324,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.764,
+    "ymin": 0.0,
+    "fwd": 0.439,
+    "width": 0.778
+  },
+  {
+    "name": "enm_fire_lod1",
+    "tris": 170,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.679,
+    "ymin": 0.0,
+    "fwd": 0.393,
+    "width": 0.782
+  },
+  {
+    "name": "enm_flyer",
+    "tris": 426,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.483,
+    "ymin": 0.495,
+    "fwd": 0.261,
+    "width": 1.602
+  },
+  {
+    "name": "enm_flyer_lod1",
+    "tris": 176,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.462,
+    "ymin": 0.545,
+    "fwd": 0.22,
+    "width": 1.602
+  },
+  {
+    "name": "enm_ice",
+    "tris": 404,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.637,
+    "ymin": 0.0,
+    "fwd": 0.526,
+    "width": 0.773
+  },
+  {
+    "name": "enm_ice_lod1",
+    "tris": 162,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.637,
+    "ymin": 0.0,
+    "fwd": 0.463,
+    "width": 0.782
+  },
+  {
+    "name": "enm_runner",
+    "tris": 428,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.504,
+    "ymin": 0.0,
+    "fwd": 0.553,
+    "width": 0.691
+  },
+  {
+    "name": "enm_runner_lod1",
+    "tris": 172,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.504,
+    "ymin": 0.0,
+    "fwd": 0.485,
+    "width": 0.627
+  },
+  {
+    "name": "enm_spitter",
+    "tris": 354,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.462,
+    "ymin": 0.0,
+    "fwd": 0.513,
+    "width": 0.9
+  },
+  {
+    "name": "enm_spitter_lod1",
+    "tris": 144,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.498,
+    "ymin": 0.0,
+    "fwd": 0.449,
+    "width": 0.916
+  },
+  {
+    "name": "enm_walker",
+    "tris": 346,
+    "budget": 500,
+    "flag": "OK",
+    "height": 1.709,
+    "ymin": 0.0,
+    "fwd": 0.522,
+    "width": 0.852
+  },
+  {
+    "name": "enm_walker_lod1",
+    "tris": 150,
+    "budget": 200,
+    "flag": "OK",
+    "height": 1.539,
+    "ymin": 0.0,
+    "fwd": 0.5,
+    "width": 0.86
+  }
+]

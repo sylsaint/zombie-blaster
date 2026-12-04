@@ -10,6 +10,11 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+/**
+ * Palette UV plus the hard-edge normal. `uv1` / TEXCOORD_1 is the old VAT column.
+ * v0.5 bodies are static and the crowd still moves by the procedural instance pose,
+ * so that attribute is dropped instead of blocking on a rebake.
+ */
 const KEEP_ATTRIBUTES = ['position', 'normal', 'uv'];
 
 /**
