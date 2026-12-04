@@ -1,6 +1,7 @@
 # Credits
 
-- 3D characters v3 (`models/chr_soldier_*.glb`, `enm_walker*.glb`, `enm_runner*.glb`, `enm_elite_brute.glb`): based on **Kenney** "Mini Characters" and "Graveyard Kit" (www.kenney.nl), CC0 1.0. The models are rebuilt part by part on Kenney's proportions and recoloured to our palette. Credit is not required by CC0; we give it anyway. Licence text: `models/LICENSE-kenney.txt`.
+- 3D characters v3 (`models/chr_soldier_*.glb`, `enm_walker*.glb`, `enm_runner*.glb`, `enm_elite_brute.glb`): based on **Kenney** "Mini Characters" and "Graveyard Kit" (www.kenney.nl), CC0 1.0. The models are rebuilt part by part on Kenney's proportions and recoloured to our palette. Credit is not required by CC0; we give it anyway. Licence text: `models/LICENSE-kenney.txt`. These files stay in `models/` as the v3 backup.
+- 3D characters v0.5 (`models/v05/chr_soldier_a/b/c.glb` and the eight grunt meshes plus LOD1): original faceted meshes, CC0 1.0. They use the same palette and are not welded to the v3 guns. Authoritative copies: `assets/models/_v05/`. See `docs/art/asset-list-v0.5.md`.
 - `models/boss_mutant.glb` and the `models/wpn_*.glb` guns are original project models (Kenney-inspired style only, no Kenney mesh used).
 - `ui/icons/` and `ui/nine-patch/`: Kenney "Game Icons" and "UI Pack" (CC0 1.0), recoloured to our palette. Licence texts: `ui/LICENSE-kenney-*.txt`. Sources: `ui/nine-patch/SOURCES.txt`.
 - `fonts/ZCOOLKuaiLe-Regular.woff2` (ZCOOL KuaiLe 站酷快乐体, Copyright 2018 The ZCOOL KuaiLe Project Authors) and `fonts/NotoSansSC-Medium.woff2` (Noto Sans SC): SIL Open Font License 1.1, subset to `fonts/charset.txt` and converted to WOFF2 for the web build. Licence texts: `fonts/OFL.txt`, `fonts/NotoSansSC-OFL.txt`.

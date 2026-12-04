@@ -53,6 +53,13 @@ const GRANTS = (new URLSearchParams(window.location.search).get('grant') ?? '')
 const DRILL = new URLSearchParams(window.location.search).get('drill');
 /** `?hold=bolt` freezes the sim once a sky bolt is in its bright strike window, so a screenshot can catch the pillar. */
 const HOLD = new URLSearchParams(window.location.search).get('hold');
+/**
+ * `?lineup=v05` places one of each grunt in front of the wall so a screenshot can check the
+ * v0.5 meshes. Optional `?gun=N` sets the power-affix stacks (body a/b/c and the v3 gun).
+ */
+const LINEUP = new URLSearchParams(window.location.search).get('lineup');
+const LINEUP_GUN = Number(new URLSearchParams(window.location.search).get('gun'));
+let linedUp = false;
 
 const store = new SaveStore();
 const audio = new AudioEngine(BASE);
@@ -555,6 +562,16 @@ function frame(now: number): void {
           bars.push({ x: p.x, y: p.y - 6, ratio: e.hp / e.maxHp });
         }
       }
+    }
+  }
+  if (LINEUP === 'v05' && g.screen === 'playing' && !linedUp) {
+    linedUp = true;
+    const row = ['walker', 'runner', 'spitter', 'armored', 'flyer', 'bomber', 'ice', 'flame'] as const;
+    row.forEach((id, i) => {
+      g.run.spawnEnemy(id, { x: -3.15 + i * 0.9, z: -8 });
+    });
+    if (Number.isFinite(LINEUP_GUN) && LINEUP_GUN > 0) {
+      g.run.affixLevels.power = Math.min(8, Math.floor(LINEUP_GUN));
     }
   }
   if (view && !contextLost && data) {

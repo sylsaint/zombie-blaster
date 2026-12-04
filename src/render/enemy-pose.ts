@@ -22,6 +22,13 @@ export interface EnemyPose {
 }
 
 /**
+ * Air meshes used to stand on their feet at the origin, so the whole instance was lifted.
+ * The v0.5 flyer origin is the ground projection instead; EnemyView converts this hover
+ * into a body height of about 1.6 m once that mesh is loaded.
+ */
+export const AIR_FEET_HOVER_Y = 1.6;
+
+/**
  * Procedural pose of one zombie: walk bob/roll, the hit squash, electric jitter while paralysed,
  * a dead-still freeze, and the death flip (knocked up and back, then shrunk away).
  * Pure maths so the juice timings are unit-testable without WebGL.
@@ -39,7 +46,7 @@ export function enemyPose(e: Enemy, time: number): EnemyPose {
     return pose;
   }
   if (e.spec.category === 'air') {
-    pose.dy += 1.6;
+    pose.dy += AIR_FEET_HOVER_Y;
     pose.roll += Math.sin(time * 8 + e.phase) * 0.18;
   }
   pose.flash = Math.min(1, e.flashT / HIT_FLASH_TIME);
