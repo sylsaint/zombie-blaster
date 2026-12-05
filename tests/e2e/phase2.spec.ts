@@ -181,16 +181,16 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
     if (d.screen !== 'playing') {
       return false;
     }
-    if (d.bossPhase >= 1 && !shotBoss) {
-      shotBoss = true;
-      await shot(page, 'level3-boss.png');
-    }
     if ((d.bossWindupKind === 'rock' || d.bossWindupKind === 'charge') && d.bossWindup >= 0.3) {
       sawTelegraph = true;
       if (!shotTelegraph) {
         shotTelegraph = true;
         await shot(page, 'level3-telegraph.png');
       }
+    }
+    if (d.bossPhase >= 1 && !shotBoss) {
+      shotBoss = true;
+      await shot(page, 'level3-boss.png');
     }
     if (d.bossVulnerable) {
       sawStun = true;

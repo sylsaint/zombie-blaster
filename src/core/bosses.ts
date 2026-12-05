@@ -8,6 +8,11 @@ import type { BossKind } from './enemies';
 export const BOSS_TELEGRAPH_MIN = 1.5;
 /** Interrupted boss wind-up: stun and the ×2 punish window (enemies.md §3). */
 export const BOSS_INTERRUPT_STUN = 2.5;
+/**
+ * A telegraph stays up this long before freeze or a car stun can cancel it.
+ * The warning has to be readable at 2× speed while a screenshot blocks the test poll.
+ */
+export const TELEGRAPH_HOLD = 1;
 
 export const HIGHWAY_BOSS = {
   holdZ: -8,

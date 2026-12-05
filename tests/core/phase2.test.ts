@@ -246,7 +246,7 @@ describe('AC-EN-04 · bosses', () => {
     expect(boss.windup?.kind).toBe('charge');
     const wall = run.wallHp;
     boss.frozenT = 2;
-    play(run, 0.2);
+    play(run, 1.15);
     expect(boss.windup).toBeNull();
     play(run, 2);
     expect(run.wallHp).toBe(wall);
@@ -396,7 +396,7 @@ describe('AC-BOSS · campaign bosses pressure the wall from range', () => {
     expect(boss.windup?.kind).toBe('barrier');
     const wall = run.wallHp;
     boss.frozenT = 2;
-    play(run, 0.2);
+    play(run, 1.15);
     expect(boss.windup).toBeNull();
     expect(boss.vulnerableT).toBeGreaterThan(2);
     play(run, 2);
@@ -501,7 +501,7 @@ describe('AC-BOSS · campaign bosses pressure the wall from range', () => {
     expect(boss.windup?.kind).toBe('flame');
     expect(run.telegraphs.some((t) => t.kind === 'fan' && t.duration >= 1.5)).toBe(true);
     boss.frozenT = 2;
-    play(run, 0.2);
+    play(run, 1.15);
     expect(boss.windup).toBeNull();
     expect(boss.vulnerableT).toBeGreaterThan(2);
   });

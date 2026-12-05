@@ -6,6 +6,7 @@ import {
   IRON_BOSS,
   MUTANT_BOSS,
   SKYRAKER_BOSS,
+  TELEGRAPH_HOLD,
   TWIN_BOSS,
   bossApproach,
   bossFreezeBreaks,
@@ -1405,22 +1406,27 @@ export class Run implements SkillHost, BuildView {
       this.dashBoss(e, dt);
       return;
     }
-    if (e.windup && this.windupBroken(e)) {
-      this.cancelWindup(e, true);
-    }
-    const frozen = e.frozenT > 0 && bossFreezeBreaks(e.spec.boss, e.bossPhase);
-    if (frozen || e.stunT > 0) {
-      return;
-    }
     if (e.windup) {
+      e.windup.t += dt;
+      if (e.windup.t >= TELEGRAPH_HOLD && this.windupBroken(e)) {
+        this.cancelWindup(e, true);
+        return;
+      }
+      const frozen = e.frozenT > 0 && bossFreezeBreaks(e.spec.boss, e.bossPhase);
+      if (frozen || e.stunT > 0) {
+        return;
+      }
       if (e.windup.kind !== 'charge') {
         this.holdBoss(e, dt);
       }
       this.tickBossClocks(e, dt);
-      e.windup.t += dt;
       if (e.windup.t >= e.windup.duration) {
         this.resolveWindup(e);
       }
+      return;
+    }
+    const frozen = e.frozenT > 0 && bossFreezeBreaks(e.spec.boss, e.bossPhase);
+    if (frozen || e.stunT > 0) {
       return;
     }
     this.holdBoss(e, dt);
