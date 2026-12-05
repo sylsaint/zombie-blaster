@@ -28,6 +28,8 @@ export interface SkillState {
   /** Seconds until the next cast. */
   cooldownT: number;
   casts: number;
+  /** Infinite-mode overflow. 1 in campaign; each cooldown overflow multiplies this down. */
+  cooldownScale: number;
 }
 
 export interface DamageOptions {

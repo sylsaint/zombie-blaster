@@ -9,7 +9,6 @@ import {
   InfiniteDirector,
   INFINITE_BOSS_IDS,
   INFINITE_GRUNT_CAP,
-  INFINITE_POWER_CAP,
   INFINITE_QUEUE_LIMIT,
   infiniteBlueprints,
   infiniteCoins,
@@ -131,11 +130,14 @@ describe('infinite mode rules', () => {
     expect(identityForRound(18).bossName).toBe('突变巨兽');
     const played = play(8);
     expect(played.director.roundsCompleted).toBeGreaterThanOrEqual(6);
-    expect(played.bosses.slice(0, 6)).toEqual([...INFINITE_BOSS_IDS]);
-    expect(played.bosses[6]).toBe('highway_boss');
+    expect(played.bosses.length).toBeGreaterThanOrEqual(6);
     for (const id of played.bosses) {
       expect(INFINITE_BOSS_IDS).toContain(id);
     }
+    const modules = played.director.bossModules;
+    expect(modules.length === 2 || modules.length === 3).toBe(true);
+    expect(new Set(modules).size).toBe(modules.length);
+    expect(modules.includes('SK-CHARGE') && modules.includes('SK-DIVE')).toBe(false);
   });
 
   it('soft-caps HpMul at round 20 and DmgMul at round 22', () => {
@@ -146,7 +148,9 @@ describe('infinite mode rules', () => {
     expect(hpMul(19)).toBeCloseTo(1.12 ** 18, 5);
     expect(hpMul(19)).toBeLessThan(8);
     expect(hpMul(20)).toBe(8);
-    expect(hpMul(30)).toBe(8);
+    expect(hpMul(21)).toBeCloseTo(8.48, 2);
+    expect(hpMul(21)).toBeGreaterThan(8);
+    expect(hpMul(30)).toBeGreaterThan(hpMul(21));
     expect(dmgMul(21)).toBeCloseTo(1.08 ** 20, 5);
     expect(dmgMul(21)).toBeLessThan(5);
     expect(dmgMul(22)).toBe(5);
@@ -164,8 +168,10 @@ describe('infinite mode rules', () => {
     expect(plannedGruntTotal(6)).toBe(205);
     expect(plannedGruntTotal(8)).toBe(255);
     expect(plannedGruntTotal(9)).toBe(280);
-    expect(plannedGruntTotal(12)).toBe(280);
-    expect(plannedGruntTotal(20)).toBe(280);
+    expect(plannedGruntTotal(12)).toBe(310);
+    expect(plannedGruntTotal(20)).toBe(390);
+    expect(plannedGruntTotal(21)).toBe(400);
+    expect(plannedGruntTotal(30)).toBe(400);
     for (const round of [1, 2, 3, 9, 22]) {
       const plans = wavePlans(round);
       expect(plans.reduce((sum, n) => sum + n, 0)).toBe(plannedGruntTotal(round));
@@ -190,8 +196,9 @@ describe('infinite mode rules', () => {
     }
     expect(elite?.id).toBe('elite');
     expect(elite?.hp).toBeCloseTo(2200 * 1.15, 5);
-    expect(boss?.id).toBe('highway_boss');
-    expect(boss?.hp).toBeCloseTo((data.enemies.get('highway_boss')?.hp ?? 0) * 1.25, 5);
+    expect(INFINITE_BOSS_IDS).toContain(boss?.id);
+    expect(boss?.modules?.length).toBe(2);
+    expect(boss?.hp).toBeCloseTo((data.enemies.get(boss?.id ?? '')?.hp ?? 0) * 1.25, 5);
     const late = play(20).director;
     expect(late.round).toBeGreaterThanOrEqual(20);
     expect(late.hpMul).toBe(8);
@@ -301,18 +308,20 @@ describe('infinite mode rules', () => {
     for (let i = 0; i < 7; i++) {
       expect(infinite.applyCard('affix:power')).toBe(true);
     }
-    expect(infinite.affixLevels.power).toBe(INFINITE_POWER_CAP);
-    expect(infinite.applyCard('affix:power')).toBe(false);
+    expect(infinite.applyCard('affix:power')).toBe(true);
+    expect(infinite.affixLevels.power).toBe(13);
     const per = affixParam(data.affixes, 'power', 'damage_bonus');
     expect(powerDamageBonus(5, per, true)).toBeCloseTo(5 * per, 5);
     expect(powerDamageBonus(6, per, true)).toBeCloseTo(5 * per + per * 0.7, 5);
     expect(powerDamageBonus(10, per, true)).toBeCloseTo(5 * per + 4 * per * 0.7 + per * 0.5, 5);
     expect(powerDamageBonus(12, per, true)).toBeCloseTo(5 * per + 4 * per * 0.7 + 3 * per * 0.5, 5);
+    expect(powerDamageBonus(13, per, true)).toBeCloseTo(5 * per + 4 * per * 0.7 + 3 * per * 0.5 + per * 0.3, 5);
+    expect(powerDamageBonus(13, per, true)).toBeGreaterThan(powerDamageBonus(12, per, true));
     expect(powerDamageBonus(6, per, false)).toBeCloseTo(6 * per, 5);
     const base = data.combat.gun.baseDamage;
     expect(campaign.gunDamage).toBeCloseTo(base * (1 + 5 * per), 5);
-    expect(infinite.gunDamage).toBeCloseTo(base * (1 + powerDamageBonus(12, per, true)), 5);
-    expect(infinite.gunDamage).toBeLessThan(base * (1 + 12 * per));
+    expect(infinite.gunDamage).toBeCloseTo(base * (1 + powerDamageBonus(13, per, true)), 5);
+    expect(infinite.gunDamage).toBeLessThan(base * (1 + 13 * per));
     const splitMax = data.affixes.get('split')?.maxLevel ?? 0;
     const burstMax = data.affixes.get('burst')?.maxLevel ?? 0;
     const volleyMax = data.affixes.get('volley')?.maxLevel ?? 0;
@@ -421,7 +430,10 @@ describe('infinite mode rules', () => {
     expect(run.roundsCompleted).toBeGreaterThanOrEqual(6);
     expect(run.round).toBeGreaterThanOrEqual(6);
     const marks = perf.markLog;
-    expect(marks.map((mark) => mark.t)).toEqual([0, 360, 720]);
+    expect(marks.map((mark) => mark.t)).toEqual([0, 120, 360, 720]);
+    expect(marks[1]?.heap).toBeNull();
+    expect(marks[3]?.fpsFirst).toBeGreaterThan(0);
+    expect(marks[3]?.fpsLast).toBeGreaterThan(0);
     for (const mark of marks) {
       expect(mark.temperatureC).toBeNull();
       expect(mark.batteryPercent).toBeNull();

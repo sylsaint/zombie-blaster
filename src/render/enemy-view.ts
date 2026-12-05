@@ -295,6 +295,10 @@ export class EnemyView {
       if (pose.flash > 0) {
         this.color.lerp(WHITE, pose.flash).multiplyScalar(1 + (FLASH_BOOST - 1) * pose.flash);
       }
+      if (e.tintHex >= 0) {
+        this.tint.setHex(e.tintHex);
+        this.color.lerp(this.tint, 0.55);
+      }
     }
     const nudge = e.spec.boss === 'mutant' ? 0.35 : 0;
     const scaleY = s * pose.sy;

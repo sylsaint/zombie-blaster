@@ -47,15 +47,28 @@ export interface Particle {
 /** Fixed-size particle pool; pure so the cap can be tested without WebGL. */
 export class ParticlePool {
   readonly particles: Particle[] = [];
+  private readonly free: Particle[] = [];
   private serial = 0;
 
   constructor(
     readonly capacity = PARTICLE_POOL,
     private readonly random: () => number = Math.random,
-  ) {}
+  ) {
+    for (let i = 0; i < capacity; i++) {
+      this.free.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 0, size: 0, color: 0, serial: 0 });
+    }
+  }
 
   get active(): number {
     return this.particles.length;
+  }
+
+  get allocated(): number {
+    return this.capacity;
+  }
+
+  get freeCount(): number {
+    return this.free.length;
   }
 
   burst(kind: BurstKind, x: number, y: number, z: number, count?: number): void {
@@ -66,35 +79,38 @@ export class ParticlePool {
       const a = this.random() * Math.PI * 2;
       const sp = spec.speed * (0.5 + this.random() * 0.7);
       const color = spec.colors[i % spec.colors.length] ?? 0xffffff;
-      this.add({
-        x,
-        y,
-        z,
-        vx: Math.cos(a) * sp,
-        vy: spec.up * (0.6 + this.random() * 0.7),
-        vz: Math.sin(a) * sp,
-        t: 0,
-        life: spec.life * (0.75 + this.random() * 0.5),
-        size: spec.size,
-        color,
-        serial: 0,
-      });
+      const p = this.take();
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      p.vx = Math.cos(a) * sp;
+      p.vy = spec.up * (0.6 + this.random() * 0.7);
+      p.vz = Math.sin(a) * sp;
+      p.t = 0;
+      p.life = spec.life * (0.75 + this.random() * 0.5);
+      p.size = spec.size;
+      p.color = color;
+      p.serial = ++this.serial;
     }
   }
 
-  private add(p: Particle): void {
-    p.serial = ++this.serial;
-    if (this.particles.length < this.capacity) {
-      this.particles.push(p);
-      return;
-    }
-    let oldest = 0;
-    for (let i = 1; i < this.particles.length; i++) {
-      if ((this.particles[i] as Particle).serial < (this.particles[oldest] as Particle).serial) {
-        oldest = i;
+  /** Live slot, or the oldest live particle once the pool is full. Never allocates after construction. */
+  private take(): Particle {
+    if (this.particles.length >= this.capacity) {
+      let oldest = 0;
+      for (let i = 1; i < this.particles.length; i++) {
+        if ((this.particles[i] as Particle).serial < (this.particles[oldest] as Particle).serial) {
+          oldest = i;
+        }
       }
+      return this.particles[oldest] as Particle;
     }
-    this.particles[oldest] = p;
+    const p = this.free.pop();
+    if (!p) {
+      throw new Error('particle pool exhausted');
+    }
+    this.particles.push(p);
+    return p;
   }
 
   update(dt: number): void {
@@ -102,6 +118,7 @@ export class ParticlePool {
     for (const p of this.particles) {
       p.t += dt;
       if (p.t >= p.life) {
+        this.free.push(p);
         continue;
       }
       p.vy += GRAVITY * dt;
@@ -120,6 +137,9 @@ export class ParticlePool {
   }
 
   clear(): void {
+    for (const p of this.particles) {
+      this.free.push(p);
+    }
     this.particles.length = 0;
   }
 }

@@ -28,7 +28,7 @@ describe('AC-SK-04 · armored car, fuel bomb, tornado', () => {
       const spec = data.skills.get(id);
       expect(spec?.cooldown).toBe(cooldown);
       expect(spec?.element).toBe(element);
-      expect(skillImpl(id).cooldown({ spec: spec!, upgrades: new Set(), cooldownT: 0, casts: 0 })).toBeCloseTo(cooldown);
+      expect(skillImpl(id).cooldown({ spec: spec!, upgrades: new Set(), cooldownT: 0, casts: 0, cooldownScale: 1 })).toBeCloseTo(cooldown);
     };
     expectSkill('thermobaric', 5, 'fire');
     expectSkill('dry_ice', 4.5, 'ice');

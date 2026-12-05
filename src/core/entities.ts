@@ -1,5 +1,6 @@
 import type { Element } from './config';
 import type { EnemySpec } from './enemies';
+import type { BossKit } from './infinite/combo';
 
 export type EnemyState = 'alive' | 'dying';
 
@@ -52,6 +53,10 @@ export interface Enemy {
   windup: BossWindup | null;
   /** Multiplier on this enemy's own attack. 1 in campaign; infinite rounds scale it. */
   attackScale: number;
+  /** Infinite modular boss. Campaign bosses leave this null and keep their own script. */
+  kit: BossKit | null;
+  /** Optional body tint. -1 keeps `spec.tint`. */
+  tintHex: number;
 }
 
 export type BossWindupKind = 'barrier' | 'rock' | 'charge' | 'rain' | 'acid' | 'slam' | 'dive' | 'drop' | 'ice' | 'flame';

@@ -19,8 +19,9 @@ import {
 import type { BuildView } from './cards';
 import { xpForLevelUp, type CombatConfig, type Element } from './config';
 import { enemySpec, getLevel, type GameData } from './data';
-import { affixCap, InfiniteDirector, INFINITE_RUSH, powerDamageBonus, type SpawnOrder } from './infinite';
-import type { AcidBall, Arc, Bolt, BossMark, BossProp, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
+import { affixCap, InfiniteDirector, INFINITE_RUSH, OVERFLOW_COOLDOWN, OVERFLOW_GUN, overflowFactor, powerDamageBonus, wallRepairRatio, type SpawnOrder } from './infinite';
+import { createKit, MODULE_INTERVAL, shieldNeedsStrike, unlockedCount, type BossModuleId } from './infinite/combo';
+import type { AcidBall, Arc, Bolt, BossMark, BossProp, BossWindup, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
 import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
 import type { Outcome, RunSummary } from './rewards';
 import { Rng } from './rng';
@@ -216,6 +217,8 @@ export class Run implements SkillHost, BuildView {
   /** Highest combo reached this run. */
   maxCombo = 0;
   private readonly director: InfiniteDirector | null;
+  private overflowGun = 0;
+  private readonly overflowCounts: Record<string, number> = {};
   /** Infinite mode: crowded grunts hurry toward the wall while a boss is up. */
   private gruntRush = false;
 
@@ -250,7 +253,7 @@ export class Run implements SkillHost, BuildView {
   /** Per-shot gun damage ("枪伤"): base × armory × 火力强化. Skills deal multiples of it. */
   get gunDamage(): number {
     const power = powerDamageBonus(this.affixLevels.power, affixParam(this.data.affixes, 'power', 'damage_bonus'), this.infinite);
-    return this.combat.gun.baseDamage * (1 + this.meta.gunDamage) * (1 + power);
+    return this.combat.gun.baseDamage * (1 + this.meta.gunDamage) * (1 + power) * (1 + this.overflowGun);
   }
 
   get critChance(): number {
@@ -287,6 +290,14 @@ export class Run implements SkillHost, BuildView {
 
   get infinitePreview(): string {
     return this.director?.preview ?? '';
+  }
+
+  get bossModuleList(): readonly string[] {
+    return this.director?.bossModules ?? [];
+  }
+
+  get bossBodyId(): string {
+    return this.director?.bossBodyId ?? '';
   }
 
   get queueLength(): number {
@@ -374,6 +385,9 @@ export class Run implements SkillHost, BuildView {
 
   /** Applies a picked card. Returns false for an unknown or ineligible card. */
   applyCard(cardId: string): boolean {
+    if (cardId.startsWith('overflow:')) {
+      return this.applyOverflow(cardId);
+    }
     const [kind, a, b] = cardId.split(':');
     if (kind === 'affix') {
       const id = a as AffixId;
@@ -383,7 +397,8 @@ export class Run implements SkillHost, BuildView {
       }
       this.affixLevels[id]++;
       if (id === 'repair') {
-        const amount = Math.min(this.wallMax - this.wallHp, this.wallMax * affixParam(this.data.affixes, 'repair', 'heal_ratio'));
+        const ratio = this.infinite ? wallRepairRatio(this.affixLevels.repair) : affixParam(this.data.affixes, 'repair', 'heal_ratio');
+        const amount = Math.min(this.wallMax - this.wallHp, this.wallMax * ratio);
         this.wallHp += amount;
         this.events.push({ type: 'repair', amount });
       }
@@ -410,7 +425,7 @@ export class Run implements SkillHost, BuildView {
   private learn(id: string): void {
     const spec = this.data.skills.get(id);
     if (spec) {
-      this.skills.push({ spec, upgrades: new Set(), cooldownT: 0.5, casts: 0 });
+      this.skills.push({ spec, upgrades: new Set(), cooldownT: 0.5, casts: 0, cooldownScale: 1 });
     }
   }
 
@@ -533,6 +548,8 @@ export class Run implements SkillHost, BuildView {
       dashBack: false,
       windup: null,
       attackScale,
+      kit: null,
+      tintHex: -1,
     };
     this.enemies.push(e);
     if (spec.boss !== 'none') {
@@ -555,7 +572,8 @@ export class Run implements SkillHost, BuildView {
       const impl = skillImpl(s.spec.id);
       if (impl.cast(this, s)) {
         s.casts++;
-        s.cooldownT = Math.max(s.cooldownT + impl.cooldown(s), impl.cooldown(s) * 0.5);
+        const cd = impl.cooldown(s) * s.cooldownScale;
+        s.cooldownT = Math.max(s.cooldownT + cd, cd * 0.5);
       } else {
         s.cooldownT = 0.3;
       }
@@ -1494,7 +1512,7 @@ export class Run implements SkillHost, BuildView {
     }
     this.holdBoss(e, dt);
     this.tickBossClocks(e, dt);
-    if (e.spec.boss === 'mutant' && e.bossPhase >= 3) {
+    if (!e.kit && e.spec.boss === 'mutant' && e.bossPhase >= 3) {
       e.runnerTimer -= dt;
       if (e.runnerTimer <= 0) {
         e.runnerTimer = MUTANT_BOSS.runnerInterval;
@@ -1502,11 +1520,22 @@ export class Run implements SkillHost, BuildView {
       }
     }
     if (this.bossReady(e)) {
-      this.startBossAction(e);
+      if (e.kit) {
+        this.startKitAction(e);
+      } else {
+        this.startBossAction(e);
+      }
     }
   }
 
   private tickBossClocks(e: Enemy, dt: number): void {
+    const kit = e.kit;
+    if (kit) {
+      for (let i = 0; i < kit.unlocked; i++) {
+        kit.timers[i] = (kit.timers[i] ?? 0) - dt;
+      }
+      return;
+    }
     e.bossTimer -= dt;
     if (e.spec.boss === 'highway' && e.z >= HIGHWAY_BOSS.holdZ - 0.2) {
       e.bossTimerB -= dt;
@@ -1514,6 +1543,15 @@ export class Run implements SkillHost, BuildView {
   }
 
   private bossReady(e: Enemy): boolean {
+    const kit = e.kit;
+    if (kit) {
+      for (let i = 0; i < kit.unlocked; i++) {
+        if ((kit.timers[i] ?? 1) <= 0) {
+          return true;
+        }
+      }
+      return false;
+    }
     if (e.bossTimer <= 0) {
       return true;
     }
@@ -1528,6 +1566,10 @@ export class Run implements SkillHost, BuildView {
   }
 
   private advanceBossPhase(e: Enemy): void {
+    if (e.kit) {
+      this.advanceKitPhase(e);
+      return;
+    }
     const ratio = e.maxHp > 0 ? e.hp / e.maxHp : 0;
     const phase = bossPhaseFor(e.spec.boss, ratio);
     if (phase === e.bossPhase) {
@@ -1543,7 +1585,7 @@ export class Run implements SkillHost, BuildView {
   }
 
   private holdBoss(e: Enemy, dt: number): void {
-    const hold = bossHoldZ(e.spec.boss, e.bossPhase);
+    const hold = e.kit ? this.kitHoldZ(e) : bossHoldZ(e.spec.boss, e.bossPhase);
     const speed = bossApproach(e.spec.boss);
     if (e.z < hold - 0.05) {
       e.z = Math.min(hold, e.z + speed * dt);
@@ -1680,6 +1722,10 @@ export class Run implements SkillHost, BuildView {
     if (!windup) {
       return;
     }
+    if (e.kit) {
+      this.resolveKitWindup(e, windup);
+      return;
+    }
     const hits = Math.max(1, windup.marks.length);
     switch (windup.kind) {
       case 'barrier':
@@ -1745,6 +1791,9 @@ export class Run implements SkillHost, BuildView {
       return;
     }
     e.windup = null;
+    if (e.kit && !e.dashing) {
+      e.kit.dash = null;
+    }
     this.dropTelegraphs(e.id);
     this.dropProps(e.id);
     this.events.push({ type: 'bossInterrupt' });
@@ -1757,7 +1806,8 @@ export class Run implements SkillHost, BuildView {
   }
 
   private dashBoss(e: Enemy, dt: number): void {
-    if (e.spec.boss === 'skyraker') {
+    const diving = e.kit ? e.kit.dash === 'dive' : e.spec.boss === 'skyraker';
+    if (diving) {
       this.dashDive(e, dt);
       return;
     }
@@ -1767,7 +1817,10 @@ export class Run implements SkillHost, BuildView {
     }
     e.z = e.stopZ;
     e.dashing = false;
-    const damage = e.spec.boss === 'iron' ? IRON_BOSS.chargeDamage : MUTANT_BOSS.chargeDamage;
+    if (e.kit) {
+      e.kit.dash = null;
+    }
+    const damage = e.kit || e.spec.boss === 'iron' ? IRON_BOSS.chargeDamage : MUTANT_BOSS.chargeDamage;
     const stun = e.spec.boss === 'iron' ? IRON_BOSS.stun : MUTANT_BOSS.stun;
     this.bossHit(damage);
     e.stunT = Math.max(e.stunT, stun);
@@ -1936,10 +1989,198 @@ export class Run implements SkillHost, BuildView {
 
   private placeOrder(order: SpawnOrder): void {
     const scale = { hp: order.hp, attackScale: order.attackScale };
-    if (order.at) {
-      this.spawnEnemy(order.id, order.at, scale);
+    const e = order.at ? this.spawnEnemy(order.id, order.at, scale) : this.spawnEnemy(order.id, null, scale);
+    if (order.role === 'boss' && order.modules && order.modules.length > 0) {
+      e.kit = createKit(order.modules);
+      e.bossPhase = 1;
+      e.shield = order.modules[0] === 'SK-SHIELD';
+      if (order.tint !== undefined && order.tint >= 0) {
+        e.tintHex = order.tint;
+      }
+    }
+  }
+
+  private applyOverflow(cardId: string): boolean {
+    const parts = cardId.split(':');
+    const effect = parts[1];
+    const source = parts.slice(2).join(':');
+    if ((effect !== 'gun' && effect !== 'cd') || source.length === 0) {
+      return false;
+    }
+    const prior = this.overflowCounts[source] ?? 0;
+    const factor = overflowFactor(prior);
+    if (effect === 'cd') {
+      const skillId = source.startsWith('upgrade:') ? (source.split(':')[1] ?? '') : '';
+      const state = this.skills.find((s) => s.spec.id === skillId);
+      if (!state) {
+        return false;
+      }
+      state.cooldownScale *= 1 - OVERFLOW_COOLDOWN * factor;
     } else {
-      this.spawnEnemy(order.id, null, scale);
+      this.overflowGun += OVERFLOW_GUN * factor;
+    }
+    this.overflowCounts[source] = prior + 1;
+    return true;
+  }
+
+  private advanceKitPhase(e: Enemy): void {
+    const kit = e.kit;
+    if (!kit) {
+      return;
+    }
+    const ratio = e.maxHp > 0 ? e.hp / e.maxHp : 0;
+    const unlocked = unlockedCount(kit.modules.length, ratio);
+    if (unlocked === kit.unlocked) {
+      e.shield = kit.modules.slice(0, kit.unlocked).includes('SK-SHIELD');
+      return;
+    }
+    const previous = kit.unlocked;
+    kit.unlocked = unlocked;
+    e.bossPhase = unlocked;
+    e.shield = kit.modules.slice(0, unlocked).includes('SK-SHIELD');
+    if (unlocked > previous) {
+      kit.timers[unlocked - 1] = 1.2;
+    }
+    e.dashing = false;
+    e.dashBack = false;
+    kit.dash = null;
+    this.cancelWindup(e);
+    this.events.push({ type: 'bossPhase', id: e.spec.id, phase: unlocked, rage: unlocked >= 2 });
+  }
+
+  private kitHoldZ(e: Enemy): number {
+    const body = bossHoldZ(e.spec.boss, 1);
+    const kit = e.kit;
+    if (!kit) {
+      return body;
+    }
+    const shieldOn = kit.modules.slice(0, kit.unlocked).includes('SK-SHIELD');
+    return shieldOn ? Math.min(body, -8.5) : body;
+  }
+
+  private startKitAction(e: Enemy): void {
+    const kit = e.kit;
+    if (!kit) {
+      return;
+    }
+    let best = -1;
+    for (let i = 0; i < kit.unlocked; i++) {
+      const t = kit.timers[i] ?? 1;
+      if (t <= 0 && (best < 0 || t < (kit.timers[best] ?? 0))) {
+        best = i;
+      }
+    }
+    if (best < 0) {
+      return;
+    }
+    const id = kit.modules[best];
+    if (!id) {
+      return;
+    }
+    kit.timers[best] = MODULE_INTERVAL[id];
+    kit.casts[best] = (kit.casts[best] ?? 0) + 1;
+    if (id === 'SK-SHIELD' && !shieldNeedsStrike(kit.modules)) {
+      e.shield = true;
+      this.startKitAction(e);
+      return;
+    }
+    this.beginKitWindup(e, id, kit.casts[best] ?? 1);
+  }
+
+  private beginKitWindup(e: Enemy, id: BossModuleId, cast: number): void {
+    const kit = e.kit;
+    switch (id) {
+      case 'SK-BARRIER':
+        this.beginWindup(e, 'barrier', HIGHWAY_BOSS.barrierWarning, this.spreadMarks(throwCount(cast - 1)));
+        return;
+      case 'SK-SLAM':
+        this.beginWindup(e, 'slam', HIGHWAY_BOSS.slamWarning, [this.wallMark(e.x)]);
+        return;
+      case 'SK-ACID':
+        this.beginWindup(e, 'rain', ACID_BOSS.warning, this.spreadMarks(ACID_BOSS.phase1Marks));
+        return;
+      case 'SK-ROCK':
+        this.beginWindup(e, 'rock', IRON_BOSS.rockWarning, this.spreadMarks(throwCount(cast - 1)));
+        return;
+      case 'SK-CHARGE':
+        if (kit) {
+          kit.dash = 'charge';
+        }
+        this.beginWindup(e, 'charge', IRON_BOSS.chargeWarning, [{ x: e.x, z: e.z }]);
+        return;
+      case 'SK-DIVE':
+        if (kit) {
+          kit.dash = 'dive';
+        }
+        this.beginWindup(e, 'dive', SKYRAKER_BOSS.diveWarning, [{ x: e.x, z: e.z }]);
+        return;
+      case 'SK-BOMBER':
+        this.beginWindup(e, 'drop', SKYRAKER_BOSS.dropWarning, [this.wallMark(e.x)]);
+        return;
+      case 'SK-ICE':
+        this.beginWindup(e, 'ice', TWIN_BOSS.warning, this.spreadMarks(TWIN_BOSS.iceLanes));
+        return;
+      case 'SK-FLAME':
+        this.beginWindup(e, 'flame', TWIN_BOSS.warning, [this.wallMark(e.x)]);
+        return;
+      case 'SK-SHIELD':
+        this.beginWindup(e, 'slam', MUTANT_BOSS.slamWarning, [this.wallMark(e.x)]);
+        return;
+      default: {
+        const unreachable: never = id;
+        return unreachable;
+      }
+    }
+  }
+
+  private resolveKitWindup(e: Enemy, windup: BossWindup): void {
+    const hits = Math.max(1, windup.marks.length);
+    switch (windup.kind) {
+      case 'barrier':
+        this.bossHit(HIGHWAY_BOSS.barrierDamage * hits, true);
+        return;
+      case 'rock':
+        this.bossHit(IRON_BOSS.rockDamage * hits, true);
+        return;
+      case 'rain':
+        this.bossHit(ACID_BOSS.damage * hits, true);
+        return;
+      case 'acid':
+        for (const m of windup.marks) {
+          this.acid.push({ x: m.x, z: e.z, vz: ACID_SPEED, damage: this.scaledBossDamage(MUTANT_BOSS.acidDamage), alive: true, orb: true });
+        }
+        return;
+      case 'slam':
+        this.bossHit(HIGHWAY_BOSS.slamDamage, true);
+        this.shoveGrunts();
+        return;
+      case 'charge':
+        e.dashing = true;
+        e.dashBack = false;
+        if (e.kit) {
+          e.kit.dash = 'charge';
+        }
+        return;
+      case 'dive':
+        e.dashing = true;
+        e.dashBack = false;
+        if (e.kit) {
+          e.kit.dash = 'dive';
+        }
+        return;
+      case 'drop':
+        this.summon('bomber', Math.min(3, SKYRAKER_BOSS.bombers), e);
+        return;
+      case 'ice':
+        this.bossHit(TWIN_BOSS.iceDamage * hits, true);
+        return;
+      case 'flame':
+        this.bossHit(TWIN_BOSS.flameDamage, true);
+        return;
+      default: {
+        const unreachable: never = windup.kind;
+        return unreachable;
+      }
     }
   }
 

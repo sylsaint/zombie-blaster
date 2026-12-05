@@ -8,13 +8,14 @@ export const DRAW_CALL_BUDGET = 38;
 export const PERF_AVG_FPS_MIN = 45;
 export const PERF_LOW_FPS_MIN = 25;
 export const PERF_SESSION_SECONDS = 12 * 60;
-/** Session start, 6 minutes, 12 minutes. */
-export const PERF_MARKS = [0, 6 * 60, 12 * 60] as const;
+/** Session start, minute 2 (heap baseline), 6 minutes, 12 minutes. */
+export const PERF_MARKS = [0, 2 * 60, 6 * 60, 12 * 60] as const;
 
 export interface PerfSample {
   drawCalls: number;
   round: number;
   grunts: number;
+  heap?: number | null;
 }
 
 export interface PerfMark {
@@ -24,6 +25,12 @@ export interface PerfMark {
   peakDrawCalls: number;
   round: number;
   grunts: number;
+  /** JS heap at the mark, when the browser exposes it. Never invented. */
+  heap: number | null;
+  /** Mean FPS of the first 6 minutes, filled on the 6- and 12-minute marks. */
+  fpsFirst: number | null;
+  /** Mean FPS of the second 6 minutes, filled on the 12-minute mark. */
+  fpsLast: number | null;
   /** Device QA only. The session logger never writes a temperature. */
   temperatureC: null;
   /** Device QA only. The session logger never writes a battery percent. */
@@ -56,6 +63,8 @@ export class PerfSession {
   private nextMark = 0;
   private round = 0;
   private grunts = 0;
+  private heap: number | null = null;
+  private readonly framesAt: { t: number; dt: number }[] = [];
   /** About 15 minutes at 120 fps. Older samples fall out of the 1% low window; marks already taken stay. */
   private readonly sampleCap = 15 * 60 * 120;
 
@@ -69,6 +78,8 @@ export class PerfSession {
     this.nextMark = 0;
     this.round = 0;
     this.grunts = 0;
+    this.heap = null;
+    this.framesAt.length = 0;
   }
 
   get avgFps(): number {
@@ -93,6 +104,13 @@ export class PerfSession {
     this.sumDt += dt;
     this.round = sample.round;
     this.grunts = sample.grunts;
+    if (sample.heap !== undefined) {
+      this.heap = sample.heap;
+    }
+    this.framesAt.push({ t: this.t, dt });
+    if (this.framesAt.length > this.sampleCap) {
+      this.framesAt.splice(0, this.framesAt.length - this.sampleCap);
+    }
     if (sample.drawCalls > this.peakDrawCalls) {
       this.peakDrawCalls = sample.drawCalls;
     }
@@ -118,8 +136,23 @@ export class PerfSession {
       peakDrawCalls: this.peakDrawCalls,
       round: this.round,
       grunts: this.grunts,
+      heap: this.heap,
+      fpsFirst: this.t >= 6 * 60 ? this.windowFps(0, 6 * 60) : null,
+      fpsLast: this.t >= 12 * 60 ? this.windowFps(6 * 60, 12 * 60) : null,
       temperatureC: null,
       batteryPercent: null,
     };
+  }
+
+  private windowFps(t0: number, t1: number): number {
+    let sum = 0;
+    let n = 0;
+    for (const frame of this.framesAt) {
+      if (frame.t > t0 && frame.t <= t1 && frame.dt > 0) {
+        sum += frame.dt;
+        n++;
+      }
+    }
+    return n > 0 && sum > 0 ? n / sum : 0;
   }
 }

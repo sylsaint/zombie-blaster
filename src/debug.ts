@@ -82,6 +82,9 @@ export interface ZbDebug {
   readonly perfLowFps: number;
   readonly perfPeakDraw: number;
   /** Always null. Device QA records temperature; the build does not invent one. */
+  readonly bossModules: string;
+  readonly bossBody: string;
+  readonly perfHeap: number | null;
   readonly perfTemperatureC: null;
   /** Always null. Device QA records battery percent; the build does not invent one. */
   readonly perfBatteryPercent: null;
@@ -100,7 +103,8 @@ const KEYS = [
   'audioUnlocked', 'audioState', 'sfxLoaded', 'bgmLoaded', 'bgmPlaying', 'bgmRate', 'muted', 'shake', 'trauma',
   'damageNumbers', 'particles', 'drawCalls', 'rendererReady', 'glbLoaded', 'wallGlbLoaded', 'dataReady',
   'bossPhase', 'bossWindup', 'bossWindupKind', 'bossVulnerable', 'bossRage', 'airAlive', 'bombersAlive', 'rams', 'bolts', 'boltAge', 'zones',
-  'mode', 'round', 'roundsCompleted', 'queue', 'grunts', 'infiniteBest', 'perfAvgFps', 'perfLowFps', 'perfPeakDraw', 'perfTemperatureC', 'perfBatteryPercent',
+  'mode', 'round', 'roundsCompleted', 'queue', 'grunts', 'infiniteBest', 'bossModules', 'bossBody',
+  'perfAvgFps', 'perfLowFps', 'perfPeakDraw', 'perfHeap', 'perfTemperatureC', 'perfBatteryPercent',
 ] as const satisfies readonly (keyof ZbDebug)[];
 
 /** Publishes a frozen, getter-only view of live state on window.__ZB_DEBUG__ for automated tests. */

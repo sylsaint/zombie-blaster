@@ -94,6 +94,9 @@ export function cardLevelText(card: Card): string {
   if (card.kind === 'affix') {
     return `Lv.${card.level} → ${card.level + 1}`;
   }
+  if (card.kind === 'overflow') {
+    return '溢出转化';
+  }
   return card.kind === 'skill' ? '主动技能' : '技能进阶';
 }
 
