@@ -189,7 +189,15 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
       sawTelegraph = true;
       if (!shotTelegraph) {
         shotTelegraph = true;
+        // Freeze across the shot. At 2× a blocking screenshot can outlast the
+        // charge windup and the stun window before the poll looks again.
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = true;
+        });
         await shot(page, 'level3-telegraph.png');
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = false;
+        });
       }
     }
     if (d.bossPhase >= 1 && !shotBoss) {
@@ -202,7 +210,13 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
       sawStun = true;
       if (!shotStun) {
         shotStun = true;
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = true;
+        });
         await shot(page, 'level3-stun.png');
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = false;
+        });
       }
     }
     if (d.bossRage && Math.abs(d.bgmRate - 1.08) < 0.001) {
