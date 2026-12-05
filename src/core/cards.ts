@@ -1,5 +1,6 @@
 import { AFFIX_IDS, GUN_AFFIXES, GUN_QUALITY, type AffixId, type AffixSpec, type Rarity } from './affixes';
 import type { CombatConfig, Element } from './config';
+import { affixCap, FIREPOWER_INJECT_CHANCE } from './infinite';
 import type { Rng } from './rng';
 import type { SkillSpec } from './skills/types';
 
@@ -28,6 +29,8 @@ export interface BuildView {
   hasUpgrade(skill: string, upgrade: string): boolean;
   /** Wall HP / max HP, for the defense-repair weighting. */
   readonly wallRatio: number;
+  /** Infinite mode raises the 火力强化 cap and may inject a firepower card. */
+  readonly infinite?: boolean;
 }
 
 export interface CardTables {
@@ -69,7 +72,8 @@ export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] 
       continue;
     }
     const level = build.affixLevel(id);
-    if (level >= spec.maxLevel) {
+    const cap = affixCap(id, spec.maxLevel, build.infinite === true);
+    if (level >= cap) {
       continue;
     }
     if (spec.requires !== null && !build.hasSkill(spec.requires)) {
@@ -86,7 +90,7 @@ export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] 
         title: spec.name,
         blurb: spec.blurb,
         level,
-        maxLevel: spec.maxLevel,
+        maxLevel: cap,
         skill: spec.requires,
         element: skill?.element ?? null,
       },
@@ -145,6 +149,33 @@ function takeWeighted(rng: Rng, pool: Weighted[]): Card | null {
   }
   const [picked] = pool.splice(index, 1);
   return picked?.card ?? null;
+}
+
+const FIREPOWER_CARDS = new Set(['affix:power', 'affix:burst', 'affix:volley']);
+
+export function isFirepowerCard(card: Card): boolean {
+  return FIREPOWER_CARDS.has(card.id);
+}
+
+/**
+ * Infinite-mode pity (infinite-mode.md §5). A roll under 15% swaps one non-skill card for
+ * 火力强化 or 连发/齐射 when the offer did not already contain one and that card is still under its cap.
+ * Returns the same cards when the roll misses, the offer already has firepower, or nothing is legal.
+ */
+export function injectFirepower(roll: number, picked: readonly Card[], choice: Card | null): Card[] {
+  if (!(roll < FIREPOWER_INJECT_CHANCE) || choice === null || picked.length === 0 || picked.some(isFirepowerCard)) {
+    return [...picked];
+  }
+  const next = [...picked];
+  let idx = next.length - 1;
+  for (let i = next.length - 1; i >= 0; i--) {
+    if (next[i]?.kind !== 'skill') {
+      idx = i;
+      break;
+    }
+  }
+  next[idx] = choice;
+  return next;
 }
 
 function isGunCard(card: Card): boolean {
@@ -248,6 +279,13 @@ export function drawOffer(rng: Rng, tables: CardTables, build: BuildView, first:
       break;
     }
     picked.push(card);
+  }
+  if (build.infinite === true && !picked.some(isFirepowerCard)) {
+    const options = all.filter((row) => isFirepowerCard(row.card));
+    const choice = options.length > 0 ? (options[rng.int(options.length)]?.card ?? null) : null;
+    const injected = injectFirepower(rng.next(), picked, choice);
+    picked.length = 0;
+    picked.push(...injected);
   }
   // Shuffle so the guaranteed card is not always on the left.
   for (let i = picked.length - 1; i > 0; i--) {

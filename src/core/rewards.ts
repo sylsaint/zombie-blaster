@@ -14,6 +14,12 @@ export interface RunSummary {
   kills: number;
   time: number;
   levelUps: number;
+  mode?: 'campaign' | 'infinite';
+  /** Infinite mode: rounds whose boss was cleared. */
+  roundsCompleted?: number;
+  /** Infinite mode: the round in progress when the run ended. */
+  roundReached?: number;
+  maxCombo?: number;
 }
 
 export interface Reward {

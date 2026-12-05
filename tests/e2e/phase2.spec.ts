@@ -370,3 +370,54 @@ test('a first clear says the bonus is included in the coin total', async ({ page
   expect(end.zones).toBe(0);
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+test('infinite mode stays locked until level 6 is cleared, then starts from the menu', async ({ page }) => {
+  test.setTimeout(60_000);
+  const problems = watchProblems(page);
+  await page.goto('./');
+  await waitForBoot(page);
+  const locked = page.getByTestId('infinite-btn');
+  await expect(locked).toHaveAttribute('data-state', 'locked');
+  await expect(locked).toHaveAttribute('title', '通关第 6 关后解锁');
+  await tapSettled(page, 'infinite-btn');
+  await expect(page.getByText('通关第 6 关后解锁')).toBeVisible();
+  expect((await debug(page)).screen).toBe('menu');
+  expect((await debug(page)).mode).toBe('campaign');
+
+  await seed(page, {
+    version: 2,
+    coins: 0,
+    blueprints: 0,
+    unlocked: 6,
+    selectedLevel: 1,
+    levels: { ...clearedLevels(5), '6': { cleared: true, bestStars: 1 } },
+    armory: { gun: 0, wall: 0, crit: 0 },
+    startCore: null,
+    settings: { muted: true, shake: true, haptics: false },
+  });
+  await page.goto('./?speed=4');
+  await waitForBoot(page);
+  const open = page.getByTestId('infinite-btn');
+  await expect(open).toHaveAttribute('data-state', 'open');
+  await tapSettled(page, 'infinite-btn');
+  await expect.poll(async () => (await debug(page)).screen).toBe('playing');
+  const playing = await debug(page);
+  expect(playing.mode).toBe('infinite');
+  expect(playing.round).toBe(1);
+  expect(playing.grunts).toBeLessThanOrEqual(48);
+  expect(playing.drawCalls).toBeGreaterThan(0);
+  expect(playing.drawCalls).toBeLessThanOrEqual(38);
+  expect(playing.perfTemperatureC).toBeNull();
+  expect(playing.perfBatteryPercent).toBeNull();
+  await expect(page.getByTestId('wave-chip')).toHaveText('第 1 轮');
+  await expect(page.getByTestId('hud-level')).toContainText('腐路暴徒');
+  await expect(page.getByTestId('hud-level')).toContainText('腐路领主');
+  await tapSettled(page, 'pause-btn');
+  await tapSettled(page, 'back-btn');
+  await expect.poll(async () => (await debug(page)).screen).toBe('menu');
+  expect((await debug(page)).infiniteBest).toBeGreaterThanOrEqual(1);
+  await page.reload();
+  await waitForBoot(page);
+  await expect(page.getByTestId('infinite-btn')).toContainText('最高');
+  expect(problems, problems.join('\n')).toEqual([]);
+});

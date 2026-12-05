@@ -11,6 +11,7 @@ import {
 } from './render/shake';
 import type { GameData } from './core/data';
 import { Game, MAX_STEP } from './core/game';
+import { PerfSession } from './core/perf';
 import type { RunEvent } from './core/sim';
 import { fetchGameData } from './data/load';
 import { exposeDebug } from './debug';
@@ -62,6 +63,7 @@ const LINEUP_GUN = Number(new URLSearchParams(window.location.search).get('gun')
 let linedUp = false;
 
 const store = new SaveStore();
+const perf = new PerfSession();
 const audio = new AudioEngine(BASE);
 const fx = new FxCanvas(fxCanvasEl, DISPLAY_FONT);
 let game: Game | null = null;
@@ -89,6 +91,15 @@ const overlay = new Overlay(app, {
   onStart: () => {
     tap();
     game?.start();
+  },
+  onInfinite: () => {
+    if (!game?.infiniteUnlocked()) {
+      audio.play('tap');
+      banner('通关第 6 关后解锁', 'info', 0.42);
+      return;
+    }
+    tap();
+    game.startInfinite();
   },
   onArmory: (track) => {
     if (game?.buyArmory(track)) {
@@ -299,9 +310,18 @@ function onRunEvent(e: RunEvent): void {
     case 'eliteKill':
       view?.addTrauma(ELITE_KILL_TRAUMA);
       haptics.trigger('eliteKill');
-      audio.play('levelUp');
-      audio.play('coinTally');
-      banner(`精英轮盘 ×${e.picks}`, 'info', 0.44);
+      if (e.picks > 0) {
+        audio.play('levelUp');
+        audio.play('coinTally');
+        banner(`精英轮盘 ×${e.picks}`, 'info', 0.44);
+      }
+      break;
+    case 'round':
+      audio.play('warning', { volume: 0.7 });
+      banner(`第 ${e.round} 轮 · ${e.elite}`, 'info', 0.28);
+      break;
+    case 'crowd':
+      banner('尸潮堵塞', 'bad', 0.34);
       break;
     case 'wave':
       banner(`第 ${e.index}/${e.total} 波`, 'info', 0.24);
@@ -377,6 +397,9 @@ function bindGame(g: Game): void {
           haptics.stop();
         }
         overlay.showScreen(event.to);
+        if (event.to === 'playing' && event.from === 'menu' && g.mode === 'infinite') {
+          perf.reset();
+        }
         if (event.to === 'playing' && (event.from === 'menu' || event.from === 'result')) {
           overlay.resetHud();
           fx.clear();
@@ -491,6 +514,16 @@ const resize = (): void => {
 new ResizeObserver(resize).observe(app);
 resize();
 
+function livingGrunts(run: { enemies: readonly { state: string; spec: { boss: string; elite: boolean } }[] }): number {
+  let n = 0;
+  for (const e of run.enemies) {
+    if (e.state === 'alive' && e.spec.boss === 'none' && !e.spec.elite) {
+      n++;
+    }
+  }
+  return n;
+}
+
 function skillSlots(g: Game): SkillSlot[] {
   return g.run.skills.map((s) => {
     const cd = s.spec.cooldown > 0 ? s.cooldownT / s.spec.cooldown : 0;
@@ -554,6 +587,9 @@ function frame(now: number): void {
       wallHp: run.wallHp,
       wallMax: run.wallMax,
       skills: skillSlots(g),
+      infinite: g.mode === 'infinite',
+      round: run.round,
+      preview: run.infinitePreview,
     });
     if (view) {
       for (const e of run.enemies) {
@@ -584,6 +620,12 @@ function frame(now: number): void {
       dt: g.hidden ? 0 : real,
       simDt: g.hidden ? 0 : real * SPEED * scale,
     });
+  }
+  if (g.mode === 'infinite' && g.screen !== 'menu' && g.screen !== 'result' && !g.hidden) {
+    const marks = perf.note(real, { drawCalls: view?.drawCalls ?? 0, round: run.round, grunts: livingGrunts(run) });
+    for (const mark of marks) {
+      console.info('[zombie-blaster] infinite perf', mark);
+    }
   }
   fx.frame(g.hidden ? 0 : real, xpTarget, bars);
   requestAnimationFrame(frame);
@@ -651,6 +693,17 @@ exposeDebug(() => {
     bolts: run?.bolts.length ?? 0,
     boltAge: run && run.bolts.length > 0 ? run.bolts.reduce((max, bolt) => Math.max(max, bolt.t), 0) : -1,
     zones: run?.zones.length ?? 0,
+    mode: g?.mode ?? 'campaign',
+    round: run?.round ?? 0,
+    roundsCompleted: run?.roundsCompleted ?? 0,
+    queue: run?.queueLength ?? 0,
+    grunts: run ? livingGrunts(run) : 0,
+    infiniteBest: g?.save.infiniteBest ?? 0,
+    perfAvgFps: perf.avgFps,
+    perfLowFps: perf.low1Fps,
+    perfPeakDraw: perf.peakDrawCalls,
+    perfTemperatureC: null,
+    perfBatteryPercent: null,
   };
 });
 

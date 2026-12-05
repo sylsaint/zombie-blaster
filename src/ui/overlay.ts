@@ -1,4 +1,5 @@
 import type { Card } from '../core/cards';
+import { infiniteUnlocked } from '../core/infinite';
 import type { Element } from '../core/config';
 import type { Chapter, GameData } from '../core/data';
 import type { Offer, RunResult, Screen } from '../core/game';
@@ -9,6 +10,7 @@ import { activeStartCore, armoryCost, ARMORY_TRACKS, canBuyArmory, levelRecord, 
 export interface OverlayHandlers {
   onSelectLevel(index: number): void;
   onStart(): void;
+  onInfinite(): void;
   onArmory(track: ArmoryTrackId): void;
   onCore(): void;
   onOpenSettings(): void;
@@ -48,6 +50,10 @@ export interface HudView {
   wallHp: number;
   wallMax: number;
   skills: readonly SkillSlot[];
+  /** Infinite mode replaces the wave chip with the round and the elite → boss preview. */
+  infinite: boolean;
+  round: number;
+  preview: string;
 }
 
 export type FloatKind = 'good' | 'bad' | 'info';
@@ -63,6 +69,11 @@ function byTestId<T extends HTMLElement>(root: ParentNode, id: string): T {
     throw new Error(`missing UI element [data-testid="${id}"]`);
   }
   return el;
+}
+
+function clockText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 export function starsText(stars: number): string {
@@ -114,6 +125,7 @@ export class Overlay {
     this.armory = Object.fromEntries(ARMORY_TRACKS.map((t) => [t, byTestId<HTMLButtonElement>(root, `armory-${t}`)])) as Record<ArmoryTrackId, HTMLButtonElement>;
 
     this.on('start-btn', handlers.onStart);
+    this.on('infinite-btn', handlers.onInfinite);
     this.on('core-btn', handlers.onCore);
     this.on('settings-btn', handlers.onOpenSettings);
     this.on('close-settings-btn', handlers.onCloseSettings);
@@ -269,6 +281,13 @@ export class Overlay {
     coreBtn.textContent = `开局核心：${coreName}`;
     coreBtn.disabled = cores.length === 0;
     coreBtn.dataset.core = core ?? '';
+    const infiniteBtn = this.get('infinite-btn') as HTMLButtonElement;
+    const open = infiniteUnlocked(save.levels);
+    infiniteBtn.classList.toggle('is-locked', !open);
+    infiniteBtn.dataset.state = open ? 'open' : 'locked';
+    infiniteBtn.title = open ? '一直打下去' : '通关第 6 关后解锁';
+    const best = save.infiniteBest;
+    infiniteBtn.textContent = open && best > 0 ? `无限模式 · 最高 ${best} 轮` : '无限模式';
     this.setMuted(save.settings.muted);
     this.setShake(save.settings.shake);
     this.setHaptics(save.settings.haptics);
@@ -282,7 +301,10 @@ export class Overlay {
   }
 
   setHud(view: HudView): void {
-    const wave = `波次 ${Math.max(1, view.wave)}/${view.waveCount}`;
+    const wave = view.infinite ? `第 ${Math.max(1, view.round)} 轮` : `波次 ${Math.max(1, view.wave)}/${view.waveCount}`;
+    if (view.infinite) {
+      this.text('hud-level', view.preview.length > 0 ? view.preview : '无限模式');
+    }
     if (this.last['wave-chip'] !== wave) {
       this.text('wave-chip', wave);
       this.pop('wave-chip');
@@ -425,17 +447,33 @@ export class Overlay {
 
   showResult(result: RunResult, level: LevelData): void {
     const { summary, reward } = result;
+    const infinite = summary.mode === 'infinite';
     const win = summary.outcome === 'win';
-    this.get('result-title').textContent = win ? '防线守住了！' : '防线失守';
+    this.get('result-title').textContent = infinite ? '无限模式结束' : win ? '防线守住了！' : '防线失守';
     this.get('result').dataset.outcome = summary.outcome;
     const stars = this.get('result-stars');
-    stars.textContent = starsText(reward.stars);
-    stars.dataset.stars = String(reward.stars);
-    this.get('result-waves').textContent = `${summary.wavesReached}/${summary.waveCount}`;
+    stars.hidden = infinite;
+    stars.textContent = infinite ? '' : starsText(reward.stars);
+    stars.dataset.stars = String(infinite ? 0 : reward.stars);
+    const wavesDt = this.get('result-waves').previousElementSibling;
+    const wallDt = this.get('result-wall').previousElementSibling;
+    if (wavesDt) {
+      wavesDt.textContent = infinite ? '轮次' : '波次';
+    }
+    if (wallDt) {
+      wallDt.textContent = infinite ? '用时' : '城墙';
+    }
+    this.get('result-waves').textContent = infinite ? String(summary.roundsCompleted ?? 0) : `${summary.wavesReached}/${summary.waveCount}`;
     this.get('result-kills').textContent = String(summary.kills);
-    this.get('result-wall').textContent = `${Math.round((summary.wallMax > 0 ? summary.wallHp / summary.wallMax : 0) * 100)}%`;
+    const ratio = summary.wallMax > 0 ? summary.wallHp / summary.wallMax : 0;
+    this.get('result-wall').textContent = infinite ? clockText(summary.time) : `${Math.round(ratio * 100)}%`;
     const rows = formatRewardLines(reward);
-    if (!win) {
+    if (infinite) {
+      rows.push(`最高连杀 ${summary.maxCombo ?? 0}`);
+      if (result.record) {
+        rows.push(`新纪录 · 第 ${summary.roundReached ?? 0} 轮`);
+      }
+    } else if (!win) {
       rows.push(`按进度结算 · 第 ${level.levelIndex} 关 ${level.title}`);
     }
     this.get('result-rewards').replaceChildren(...rows.map((text) => el('li', '', text)));
