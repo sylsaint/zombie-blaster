@@ -177,9 +177,13 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
   let sawTelegraph = false;
   let sawStun = false;
   let sawRage = false;
+  const seenKinds = new Set<string>();
   await pump(page, async (d) => {
     if (d.screen !== 'playing') {
       return false;
+    }
+    if (d.bossWindupKind) {
+      seenKinds.add(d.bossWindupKind);
     }
     if ((d.bossWindupKind === 'rock' || d.bossWindupKind === 'charge') && d.bossWindup >= 0.3) {
       sawTelegraph = true;
@@ -190,7 +194,9 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
     }
     if (d.bossPhase >= 1 && !shotBoss) {
       shotBoss = true;
-      await shot(page, 'level3-boss.png');
+      // A slow canvas screenshot must not stall the poll: at 2× the charge
+      // telegraph is gone in under a second of real time.
+      void shot(page, 'level3-boss.png');
     }
     if (d.bossVulnerable) {
       sawStun = true;
@@ -204,7 +210,7 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
     }
     return sawTelegraph && sawStun && sawRage;
   }, 180_000);
-  expect(sawTelegraph, 'no ground telegraph while the mini-boss was winding up').toBe(true);
+  expect(sawTelegraph, `no ground telegraph while the mini-boss was winding up (saw ${[...seenKinds].join(',') || 'none'})`).toBe(true);
   expect(sawStun, 'the charge never left the boss stunned').toBe(true);
   expect(sawRage, 'rage did not raise the battle BGM').toBe(true);
   expect(problems, problems.join('\n')).toEqual([]);
