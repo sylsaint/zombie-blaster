@@ -389,6 +389,18 @@ body {
   gap: 8px;
 }
 
+.btn--infinite {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 8px;
+  font-size: 18px;
+  letter-spacing: 0.08em;
+}
+
+.btn--infinite.is-locked {
+  filter: grayscale(1) brightness(0.72);
+}
+
 .btn--core {
   flex: 0 0 auto;
   max-width: 42%;

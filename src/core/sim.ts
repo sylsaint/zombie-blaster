@@ -18,7 +18,8 @@ import {
 } from './bosses';
 import type { BuildView } from './cards';
 import { xpForLevelUp, type CombatConfig, type Element } from './config';
-import { enemySpec, type GameData } from './data';
+import { enemySpec, getLevel, type GameData } from './data';
+import { affixCap, InfiniteDirector, INFINITE_RUSH, powerDamageBonus, type SpawnOrder } from './infinite';
 import type { AcidBall, Arc, Bolt, BossMark, BossProp, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
 import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
 import type { Outcome, RunSummary } from './rewards';
@@ -102,7 +103,9 @@ export type RunEvent =
   | { type: 'bossInterrupt' }
   | { type: 'bossStun'; x: number; z: number }
   | { type: 'bossKill' }
-  | { type: 'end'; outcome: Outcome };
+  | { type: 'end'; outcome: Outcome }
+  | { type: 'round'; round: number; elite: string; boss: string }
+  | { type: 'crowd' };
 
 /** Armory bonuses carried into a run (progression.md §3). */
 export interface MetaBonus {
@@ -121,6 +124,8 @@ export interface RunOptions {
   startSkill?: string | null;
   /** Extra skills learned at 0 s. `?grant=` uses this so tests can show a specific skill. */
   grants?: readonly string[];
+  /** Endless round director. Campaign runs leave this unset. */
+  infinite?: boolean;
 }
 
 function segmentCircleT(x0: number, z0: number, x1: number, z1: number, cx: number, cz: number, r: number): number {
@@ -207,6 +212,12 @@ export class Run implements SkillHost, BuildView {
   private openGroup = -1;
   /** Last time a boss punish-window hit froze the sim (AC-FX-02: at most once per 0.5 s). */
   private bossPunishAt = -1;
+  readonly infinite: boolean;
+  /** Highest combo reached this run. */
+  maxCombo = 0;
+  private readonly director: InfiniteDirector | null;
+  /** Infinite mode: crowded grunts hurry toward the wall while a boss is up. */
+  private gruntRush = false;
 
   constructor(
     readonly data: GameData,
@@ -220,7 +231,9 @@ export class Run implements SkillHost, BuildView {
     this.wallHp = this.wallMax;
     this.muzzle = { x: 0, z: this.combat.gun.muzzleZ };
     this.affixLevels = Object.fromEntries(AFFIX_IDS.map((id) => [id, 0])) as Record<AffixId, number>;
-    this.schedule = spawnSchedule(level);
+    this.infinite = opts.infinite === true;
+    this.director = this.infinite ? new InfiniteDirector(this.rng, { hp: (id) => enemySpec(this.data, id).hp, eliteHp: (index) => this.eliteBaseHp(index) }) : null;
+    this.schedule = this.infinite ? [] : spawnSchedule(level);
     this.fireT = this.combat.gun.fireInterval;
     if (opts.startSkill && data.skills.has(opts.startSkill)) {
       this.learn(opts.startSkill);
@@ -236,7 +249,7 @@ export class Run implements SkillHost, BuildView {
 
   /** Per-shot gun damage ("枪伤"): base × armory × 火力强化. Skills deal multiples of it. */
   get gunDamage(): number {
-    const power = this.affixLevels.power * affixParam(this.data.affixes, 'power', 'damage_bonus');
+    const power = powerDamageBonus(this.affixLevels.power, affixParam(this.data.affixes, 'power', 'damage_bonus'), this.infinite);
     return this.combat.gun.baseDamage * (1 + this.meta.gunDamage) * (1 + power);
   }
 
@@ -253,7 +266,36 @@ export class Run implements SkillHost, BuildView {
   }
 
   get waveCount(): number {
-    return this.level.waves.length;
+    return this.infinite ? 6 : this.level.waves.length;
+  }
+
+  get round(): number {
+    return this.director?.round ?? 0;
+  }
+
+  get roundsCompleted(): number {
+    return this.director?.roundsCompleted ?? 0;
+  }
+
+  get roundReached(): number {
+    return this.infinite ? Math.max(this.round, this.roundsCompleted) : 0;
+  }
+
+  get infiniteLevel(): number {
+    return this.director?.level ?? this.level.levelIndex;
+  }
+
+  get infinitePreview(): string {
+    return this.director?.preview ?? '';
+  }
+
+  get queueLength(): number {
+    return this.director?.queueLength ?? 0;
+  }
+
+  /** Infinite-mode damage multiplier for the current round. Campaign is 1. */
+  get damageMul(): number {
+    return this.director?.dmgMul ?? 1;
   }
 
   get xpToNext(): number {
@@ -289,6 +331,9 @@ export class Run implements SkillHost, BuildView {
 
   /** 0..1: share of the level's spawns that have appeared. */
   get progress(): number {
+    if (this.director) {
+      return this.director.progress;
+    }
     return this.schedule.length > 0 ? this.nextSpawn / this.schedule.length : 1;
   }
 
@@ -333,7 +378,7 @@ export class Run implements SkillHost, BuildView {
     if (kind === 'affix') {
       const id = a as AffixId;
       const spec = this.data.affixes.get(id);
-      if (!spec || this.affixLevels[id] >= spec.maxLevel || (spec.requires !== null && !this.hasSkill(spec.requires))) {
+      if (!spec || this.affixLevels[id] >= affixCap(id, spec.maxLevel, this.infinite) || (spec.requires !== null && !this.hasSkill(spec.requires))) {
         return false;
       }
       this.affixLevels[id]++;
@@ -372,14 +417,18 @@ export class Run implements SkillHost, BuildView {
   summary(): RunSummary {
     return {
       outcome: this.outcome ?? 'fail',
-      levelIndex: this.level.levelIndex,
+      levelIndex: this.infinite ? 0 : this.level.levelIndex,
       wallHp: this.wallHp,
       wallMax: this.wallMax,
-      wavesReached: this.wavesStarted,
-      waveCount: this.waveCount,
+      wavesReached: this.infinite ? this.roundsCompleted : this.wavesStarted,
+      waveCount: this.infinite ? Math.max(this.round, 1) : this.waveCount,
       kills: this.kills,
       time: this.time,
       levelUps: this.levelUps,
+      mode: this.infinite ? 'infinite' : 'campaign',
+      roundsCompleted: this.roundsCompleted,
+      roundReached: this.roundReached,
+      maxCombo: this.maxCombo,
     };
   }
 
@@ -399,6 +448,9 @@ export class Run implements SkillHost, BuildView {
 
   private step(dt: number): void {
     this.time += dt;
+    if (this.infinite) {
+      this.reap();
+    }
     this.spawn(dt);
     this.castSkills(dt);
     this.fire(dt);
@@ -412,6 +464,10 @@ export class Run implements SkillHost, BuildView {
   }
 
   private spawn(dt: number): void {
+    if (this.director) {
+      this.spawnInfinite(dt);
+      return;
+    }
     const upcoming = this.schedule[this.nextSpawn];
     const holding = upcoming !== undefined && this.enemiesAlive >= ONSCREEN_CAP && upcoming.group !== this.openGroup && this.openGroup !== -1;
     if (!holding) {
@@ -435,11 +491,12 @@ export class Run implements SkillHost, BuildView {
     }
   }
 
-  /** Spawns one enemy at the top of the field. Public for tests. */
-  spawnEnemy(id: string, at?: { x: number; z: number }): Enemy {
+  /** Spawns one enemy at the top of the field. Public for tests. `at` may be null when a scale is passed. */
+  spawnEnemy(id: string, at?: { x: number; z: number } | null, scale?: { hp: number; attackScale: number }): Enemy {
     const spec = enemySpec(this.data, id);
     const field = this.combat.field;
-    const hp = spec.fixedHp ? spec.hp : spec.elite ? this.level.eliteHp : spec.hp * this.level.hpMultiplier;
+    const hp = scale?.hp ?? (spec.fixedHp ? spec.hp : spec.elite ? this.level.eliteHp : spec.hp * this.level.hpMultiplier);
+    const attackScale = scale?.attackScale ?? 1;
     const edge = field.halfWidth - Math.max(0.6, spec.radius);
     const x = at?.x ?? (spec.elite ? this.rng.range(-2.5, 2.5) : this.rng.range(-edge, edge));
     const z = at?.z ?? field.spawnZ - this.rng.next() * field.spawnDepth;
@@ -475,6 +532,7 @@ export class Run implements SkillHost, BuildView {
       dashing: false,
       dashBack: false,
       windup: null,
+      attackScale,
     };
     this.enemies.push(e);
     if (spec.boss !== 'none') {
@@ -736,7 +794,7 @@ export class Run implements SkillHost, BuildView {
       if (p.traveled >= p.range) {
         p.alive = false;
         p.onExpire?.(p);
-      } else if (Math.abs(p.x) > field.halfWidth + 3 || p.z < field.spawnZ - 4 || p.z > 3) {
+      } else if (Math.abs(p.x) > field.halfWidth + 3 || p.z < (this.infinite ? -24 : field.spawnZ - 4) || p.z > 3) {
         p.alive = false;
       }
     }
@@ -1001,12 +1059,15 @@ export class Run implements SkillHost, BuildView {
 
   // ---- Enemies, wall and progression ----
 
-  private kill(e: Enemy): void {
+  private kill(e: Enemy, roulette = true): void {
     e.state = 'dying';
     e.deathT = 0;
     e.hp = 0;
     this.kills++;
     this.combo++;
+    if (this.combo > this.maxCombo) {
+      this.maxCombo = this.combo;
+    }
     this.comboT = this.combat.comboWindow;
     this.events.push({ type: 'kill', x: e.x, z: e.z, combo: this.combo, elite: e.spec.elite, enemy: e.spec.id, xp: e.spec.xp });
     this.gainXp(e.spec.xp);
@@ -1015,7 +1076,7 @@ export class Run implements SkillHost, BuildView {
     }
     const bomb = e.spec.bomb;
     if (bomb && e.z < -bomb.minDistance) {
-      this.explode(e.x, e.z, bomb.radius, bomb.damage, 'fire', { big: true, knockback: 1.2 });
+      this.explode(e.x, e.z, bomb.radius, bomb.damage * e.attackScale, 'fire', { big: true, knockback: 1.2 });
     }
     if (e.spec.boss !== 'none') {
       this.events.push({ type: 'bossKill' });
@@ -1024,7 +1085,7 @@ export class Run implements SkillHost, BuildView {
     }
     if (e.spec.elite) {
       this.elitesKilled++;
-      const picks = this.rollRoulette();
+      const picks = roulette ? this.rollRoulette() : 0;
       for (let i = 0; i < picks; i++) {
         this.pending.push('roulette');
       }
@@ -1127,7 +1188,8 @@ export class Run implements SkillHost, BuildView {
       const stop = e.spec.range > 0 ? -e.spec.range : e.stopZ;
       if (e.z < stop - 1e-6) {
         e.attacking = false;
-        e.z = Math.min(stop, e.z + e.spec.speed * (1 - e.slowAmount) * dt);
+        const rush = this.gruntRush && !e.spec.elite ? INFINITE_RUSH : 1;
+        e.z = Math.min(stop, e.z + e.spec.speed * (1 - e.slowAmount) * rush * dt);
         if (e.z >= stop) {
           e.attacking = true;
           e.attackT = e.spec.attackInterval * 0.5;
@@ -1147,16 +1209,17 @@ export class Run implements SkillHost, BuildView {
   }
 
   private attack(e: Enemy): void {
+    const damage = e.spec.attackDamage * e.attackScale;
     if (e.spec.role === 'bomber') {
-      this.hitWall(e.spec.attackDamage);
+      this.hitWall(damage);
       this.kill(e);
       return;
     }
     if (e.spec.range > 0) {
-      this.acid.push({ x: e.x, z: e.z, vz: ACID_SPEED, damage: e.spec.attackDamage, alive: true });
+      this.acid.push({ x: e.x, z: e.z, vz: ACID_SPEED, damage, alive: true });
       this.events.push({ type: 'spit', x: e.x, z: e.z });
     } else {
-      this.hitWall(e.spec.attackDamage);
+      this.hitWall(damage);
     }
   }
 
@@ -1297,7 +1360,7 @@ export class Run implements SkillHost, BuildView {
     if (this.outcome !== null) {
       return;
     }
-    if (this.nextSpawn >= this.schedule.length && !this.enemies.some((e) => e.state === 'alive')) {
+    if (!this.infinite && this.nextSpawn >= this.schedule.length && !this.enemies.some((e) => e.state === 'alive')) {
       this.end('win');
     }
   }
@@ -1620,16 +1683,16 @@ export class Run implements SkillHost, BuildView {
     const hits = Math.max(1, windup.marks.length);
     switch (windup.kind) {
       case 'barrier':
-        this.hitWall(HIGHWAY_BOSS.barrierDamage * hits, true);
+        this.bossHit(HIGHWAY_BOSS.barrierDamage * hits, true);
         return;
       case 'rock':
         if (windup.summon) {
           this.summon('runner', IRON_BOSS.summonRunners, e);
         }
-        this.hitWall(IRON_BOSS.rockDamage * hits, true);
+        this.bossHit(IRON_BOSS.rockDamage * hits, true);
         return;
       case 'rain':
-        this.hitWall(ACID_BOSS.damage * hits, true);
+        this.bossHit(ACID_BOSS.damage * hits, true);
         if (e.bossPhase >= 2) {
           this.summon('spitter', ACID_BOSS.spitters, e);
         }
@@ -1639,16 +1702,16 @@ export class Run implements SkillHost, BuildView {
         this.summon('runner', MUTANT_BOSS.mixed.runner, e);
         this.summon('spitter', MUTANT_BOSS.mixed.spitter, e);
         for (const m of windup.marks) {
-          this.acid.push({ x: m.x, z: e.z, vz: ACID_SPEED, damage: MUTANT_BOSS.acidDamage, alive: true, orb: true });
+          this.acid.push({ x: m.x, z: e.z, vz: ACID_SPEED, damage: this.scaledBossDamage(MUTANT_BOSS.acidDamage), alive: true, orb: true });
         }
         this.events.push({ type: 'spit', x: e.x, z: e.z });
         return;
       case 'slam':
         if (e.spec.boss === 'highway') {
-          this.hitWall(HIGHWAY_BOSS.slamDamage, true);
+          this.bossHit(HIGHWAY_BOSS.slamDamage, true);
           this.shoveGrunts();
         } else {
-          this.hitWall(MUTANT_BOSS.slamDamage, true);
+          this.bossHit(MUTANT_BOSS.slamDamage, true);
           this.summon('bomber', MUTANT_BOSS.bombers, e);
           this.summon('flyer', MUTANT_BOSS.flyers, e);
         }
@@ -1665,10 +1728,10 @@ export class Run implements SkillHost, BuildView {
         this.summon('bomber', SKYRAKER_BOSS.bombers, e);
         return;
       case 'ice':
-        this.hitWall(TWIN_BOSS.iceDamage * hits, true);
+        this.bossHit(TWIN_BOSS.iceDamage * hits, true);
         return;
       case 'flame':
-        this.hitWall(TWIN_BOSS.flameDamage, true);
+        this.bossHit(TWIN_BOSS.flameDamage, true);
         return;
       default: {
         const unreachable: never = windup.kind;
@@ -1706,7 +1769,7 @@ export class Run implements SkillHost, BuildView {
     e.dashing = false;
     const damage = e.spec.boss === 'iron' ? IRON_BOSS.chargeDamage : MUTANT_BOSS.chargeDamage;
     const stun = e.spec.boss === 'iron' ? IRON_BOSS.stun : MUTANT_BOSS.stun;
-    this.hitWall(damage);
+    this.bossHit(damage);
     e.stunT = Math.max(e.stunT, stun);
     e.vulnerableT = stun;
     this.events.push({ type: 'bossStun', x: e.x, z: e.z });
@@ -1720,7 +1783,7 @@ export class Run implements SkillHost, BuildView {
       e.z = Math.min(strike, e.z + BOSS_DASH_SPEED * dt);
       if (e.z >= strike - 1e-4) {
         e.z = strike;
-        this.hitWall(SKYRAKER_BOSS.diveDamage, true);
+        this.bossHit(SKYRAKER_BOSS.diveDamage, true);
         e.dashBack = true;
       }
       return;
@@ -1802,7 +1865,89 @@ export class Run implements SkillHost, BuildView {
     for (let i = 0; i < count; i++) {
       const x = count <= 1 ? boss.x : -edge + (2 * edge * i) / Math.max(1, count - 1);
       const z = Math.max(this.combat.field.spawnZ, boss.z - 1.1 - (i % 3) * 0.45);
-      this.spawnEnemy(id, { x, z });
+      if (this.director) {
+        this.director.enqueueSummon(id, { x, z });
+      } else {
+        this.spawnEnemy(id, { x, z });
+      }
+    }
+  }
+
+  private eliteBaseHp(index: number): number {
+    return getLevel(this.data, index).eliteHp;
+  }
+
+  private scaledBossDamage(amount: number): number {
+    return amount * this.damageMul;
+  }
+
+  /** Campaign boss skill damage × the infinite round's DmgMul. Campaign's multiplier is 1. */
+  private bossHit(amount: number, ranged = false): void {
+    this.hitWall(this.scaledBossDamage(amount), ranged);
+  }
+
+  private reap(): void {
+    for (const e of this.enemies) {
+      if (e.state === 'alive' && e.hp <= 0) {
+        this.kill(e);
+      }
+    }
+  }
+
+  private census(): { grunts: number; elites: number; bosses: number } {
+    let grunts = 0;
+    let elites = 0;
+    let bosses = 0;
+    for (const e of this.enemies) {
+      if (e.state !== 'alive') {
+        continue;
+      }
+      if (e.spec.boss !== 'none') {
+        bosses++;
+      } else if (e.spec.elite) {
+        elites++;
+      } else {
+        grunts++;
+      }
+    }
+    return { grunts, elites, bosses };
+  }
+
+  private spawnInfinite(dt: number): void {
+    const director = this.director;
+    if (!director) {
+      return;
+    }
+    const step = director.step(dt, this.census());
+    this.gruntRush = step.rush;
+    if (step.retireElite) {
+      this.retireElite();
+    }
+    for (const order of step.spawns) {
+      this.placeOrder(order);
+    }
+    if (step.jam) {
+      this.events.push({ type: 'crowd' });
+    }
+    if (step.roundBanner !== null) {
+      this.events.push({ type: 'round', round: step.roundBanner, elite: director.eliteName, boss: director.bossName });
+    }
+  }
+
+  private placeOrder(order: SpawnOrder): void {
+    const scale = { hp: order.hp, attackScale: order.attackScale };
+    if (order.at) {
+      this.spawnEnemy(order.id, order.at, scale);
+    } else {
+      this.spawnEnemy(order.id, null, scale);
+    }
+  }
+
+  /** Full kill XP, no elite roulette. Used when an elite would soft-lock a boss round. */
+  private retireElite(): void {
+    const elite = this.enemies.find((e) => e.state === 'alive' && e.spec.elite && e.spec.boss === 'none');
+    if (elite) {
+      this.kill(elite, false);
     }
   }
 }

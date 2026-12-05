@@ -25,6 +25,8 @@ export interface SaveData {
   armory: Record<ArmoryTrackId, number>;
   /** 开局核心: skill learned at 0 s, or null. */
   startCore: string | null;
+  /** Furthest infinite-mode round reached. Campaign level records do not write this. */
+  infiniteBest: number;
   settings: { muted: boolean; shake: boolean; haptics: boolean };
 }
 
@@ -44,6 +46,7 @@ export function defaultSave(): SaveData {
     levels: {},
     armory: { gun: 0, wall: 0, crit: 0 },
     startCore: null,
+    infiniteBest: 0,
     settings: { muted: false, shake: true, haptics: true },
   };
 }
@@ -58,6 +61,7 @@ function int(value: unknown, min: number, max: number): number | null {
 
 const MAX_CURRENCY = 1_000_000_000;
 const MAX_ARMORY = 100;
+const MAX_INFINITE_ROUND = 100_000;
 
 function parseRecord(value: unknown): LevelRecord | null {
   if (!isRecord(value)) {
@@ -104,6 +108,11 @@ export function validateSave(value: unknown): SaveData | null {
   if (startCore !== null && (typeof startCore !== 'string' || !/^[a-z_]{1,32}$/.test(startCore))) {
     return null;
   }
+  // Saves written before infinite mode have no field. A present but illegal value rejects the save.
+  const infiniteBest = value.infiniteBest === undefined ? 0 : int(value.infiniteBest, 0, MAX_INFINITE_ROUND);
+  if (infiniteBest === null) {
+    return null;
+  }
   const levels: Record<string, LevelRecord> = {};
   for (const [key, raw] of Object.entries(value.levels)) {
     const record = parseRecord(raw);
@@ -112,7 +121,18 @@ export function validateSave(value: unknown): SaveData | null {
     }
     levels[key] = record;
   }
-  return { version: SAVE_VERSION, coins, blueprints, unlocked, selectedLevel, levels, armory, startCore, settings: { muted, shake, haptics } };
+  return { version: SAVE_VERSION, coins, blueprints, unlocked, selectedLevel, levels, armory, startCore, infiniteBest, settings: { muted, shake, haptics } };
+}
+
+/** Adds an infinite-mode payout and remembers the furthest round. Does not touch campaign levels. */
+export function grantInfinite(data: SaveData, coins: number, blueprints: number, reached: number): SaveData {
+  const round = Math.max(0, Math.min(MAX_INFINITE_ROUND, Math.floor(reached)));
+  return {
+    ...data,
+    coins: Math.min(data.coins + Math.max(0, Math.floor(coins)), MAX_CURRENCY),
+    blueprints: Math.min(data.blueprints + Math.max(0, Math.floor(blueprints)), MAX_CURRENCY),
+    infiniteBest: Math.max(data.infiniteBest, round),
+  };
 }
 
 /** v1 (squad runner) saves keep their coins and mute setting; everything else restarts. */

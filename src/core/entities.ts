@@ -50,6 +50,8 @@ export interface Enemy {
   /** Skyraker dive: the strike has landed and the boss is returning to its hold. */
   dashBack: boolean;
   windup: BossWindup | null;
+  /** Multiplier on this enemy's own attack. 1 in campaign; infinite rounds scale it. */
+  attackScale: number;
 }
 
 export type BossWindupKind = 'barrier' | 'rock' | 'charge' | 'rain' | 'acid' | 'slam' | 'dive' | 'drop' | 'ice' | 'flame';

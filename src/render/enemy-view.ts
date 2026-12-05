@@ -195,6 +195,20 @@ export class EnemyView {
     this.wings.begin();
     this.weak.begin();
 
+    let gruntCount = 0;
+    let focusId = -1;
+    let focusZ = -Infinity;
+    for (const e of enemies) {
+      if (e.state === 'alive' && e.spec.boss === 'none' && !e.spec.elite) {
+        gruntCount++;
+        if (e.z > focusZ) {
+          focusZ = e.z;
+          focusId = e.id;
+        }
+      }
+    }
+    // Infinite-mode budget: above 36 living grunts, non-focus grunts flash every other frame.
+    const dimOdd = gruntCount > 36 && Math.floor(time * 60) % 2 === 1;
     const gruntRows: { enemy: Enemy; id: GruntMesh }[] = [];
     const legacyRows: { enemy: Enemy; model: LegacyEnemyModel }[] = [];
     for (const e of enemies) {
@@ -213,14 +227,16 @@ export class EnemyView {
         continue;
       }
       const batch = high.has(row.enemy.id) ? breed.high : breed.lod1;
-      this.pushEnemy(row.enemy, batch, time, auras);
+      const dim = dimOdd && row.enemy.id !== focusId && row.enemy.spec.boss === 'none' && !row.enemy.spec.elite;
+      this.pushEnemy(row.enemy, batch, time, auras, dim);
     }
     for (const row of legacyRows) {
       const breed = this.legacy.find((b) => b.model === row.model);
       if (!breed) {
         continue;
       }
-      this.pushEnemy(row.enemy, breed.batch, time, auras);
+      const dim = dimOdd && row.enemy.id !== focusId && row.enemy.spec.boss === 'none' && !row.enemy.spec.elite;
+      this.pushEnemy(row.enemy, breed.batch, time, auras, dim);
     }
 
     for (const g of this.grunts) {
@@ -245,8 +261,11 @@ export class EnemyView {
     mesh.material = paletteMaterial(palette, fallback);
   }
 
-  private pushEnemy(e: Enemy, batch: Batch, time: number, auras: boolean): void {
+  private pushEnemy(e: Enemy, batch: Batch, time: number, auras: boolean, dimFlash = false): void {
     const pose = enemyPose(e, time);
+    if (dimFlash) {
+      pose.flash = 0;
+    }
     const s = e.spec.scale;
     const alive = e.state === 'alive';
     const visual = resolveEnemyVisual(e.spec.id, e.spec.model);

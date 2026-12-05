@@ -1,5 +1,11 @@
 import { drawOffer, type Card } from './cards';
 import { getLevel, isPlayable, type GameData } from './data';
+import {
+  infiniteBlueprints,
+  infiniteCoins,
+  infiniteQuitCoins,
+  infiniteUnlocked,
+} from './infinite';
 import type { LevelData } from './level';
 import { computeReward, type Outcome, type Reward, type RunSummary } from './rewards';
 import { Rng } from './rng';
@@ -8,6 +14,7 @@ import {
   applyReward,
   buyArmory,
   defaultSave,
+  grantInfinite,
   levelRecord,
   metaBonus,
   nextStartCore,
@@ -19,12 +26,15 @@ import {
 import { CRIT_HIT_STOP, Run, type OfferSource, type RunEvent } from './sim';
 
 export type Screen = 'menu' | 'playing' | 'upgrade' | 'paused' | 'result';
+export type PlayMode = 'campaign' | 'infinite';
 
 export interface RunResult {
   summary: RunSummary;
   reward: Reward;
   /** Level that unlocked with this win and can be played now, or null. */
   nextLevel: number | null;
+  /** Infinite mode: this run's round is a new personal best. */
+  record: boolean;
 }
 
 export interface Offer {
@@ -86,6 +96,10 @@ export class Game {
   private readonly offerRng: Rng;
   private readonly grants: readonly string[];
   private readonly listeners = new Set<GameListener>();
+  private _mode: PlayMode = 'campaign';
+  /** Battlefield theme while an infinite run is showing a chapter identity. */
+  private _themeLevel: LevelData | null = null;
+  private _lastRecord = false;
 
   constructor(
     readonly data: GameData,
@@ -109,7 +123,16 @@ export class Game {
   }
 
   get level(): LevelData {
-    return this._level;
+    return this._themeLevel ?? this._level;
+  }
+
+  get mode(): PlayMode {
+    return this._mode;
+  }
+
+  /** AC-INF-01: any star on level 6. The campaign unlock counter alone is not enough. */
+  infiniteUnlocked(): boolean {
+    return infiniteUnlocked(this._save.levels);
   }
 
   get save(): SaveData {
@@ -185,6 +208,20 @@ export class Game {
     if (this._screen !== 'menu') {
       return false;
     }
+    this._mode = 'campaign';
+    this._themeLevel = null;
+    this.resetRun();
+    this.setScreen('playing');
+    return true;
+  }
+
+  /** menu → infinite mode. Locked until level 6 has been cleared. */
+  startInfinite(): boolean {
+    if (this._screen !== 'menu' || !this.infiniteUnlocked()) {
+      return false;
+    }
+    this._mode = 'infinite';
+    this._themeLevel = getLevel(this.data, 1);
     this.resetRun();
     this.setScreen('playing');
     return true;
@@ -214,11 +251,16 @@ export class Game {
     return true;
   }
 
-  /** Any screen → menu. An unfinished run is abandoned without rewards. */
+  /** Any screen → menu. An unfinished campaign run is abandoned. An infinite run pays the quit rate. */
   backToMenu(): boolean {
     if (this._screen === 'menu') {
       return false;
     }
+    if (this._mode === 'infinite' && this._screen !== 'result') {
+      this.payInfinite(true);
+    }
+    this._mode = 'campaign';
+    this._themeLevel = null;
     this.resetRun();
     this.setScreen('menu');
     return true;
@@ -291,6 +333,12 @@ export class Game {
       return;
     }
     this._elapsed += step;
+    if (this._mode === 'infinite') {
+      const index = this._run.infiniteLevel;
+      if (this._themeLevel?.levelIndex !== index) {
+        this._themeLevel = getLevel(this.data, index);
+      }
+    }
     if (this._screen !== 'playing') {
       return;
     }
@@ -415,13 +463,23 @@ export class Game {
   private finish(): void {
     this.endT = -1;
     const summary = this._run.summary();
+    if (this._mode === 'infinite') {
+      const reward = this.payInfinite(false);
+      this._result = { summary, reward, nextLevel: null, record: this._lastRecord };
+      this._offer = null;
+      this.slowdown = -1;
+      this._run.clearTransient();
+      this.setScreen('result');
+      this.emit({ type: 'result', result: this._result });
+      return;
+    }
     const level = this._level;
     const reward = computeReward(this.data.combat.rewards, level, summary, levelRecord(this._save, level.levelIndex));
     const won = summary.outcome === 'win';
     this.setSave(applyReward(this._save, level.levelIndex, reward, won));
     const candidate = level.levelIndex + 1;
     const nextLevel = won && this.canPlay(candidate) ? candidate : null;
-    this._result = { summary, reward, nextLevel };
+    this._result = { summary, reward, nextLevel, record: false };
     this._offer = null;
     this.slowdown = -1;
     this._run.clearTransient();
@@ -449,10 +507,25 @@ export class Game {
       meta: metaBonus(combat, this._save),
       startSkill: activeStartCore(combat, this._save),
       grants: this.grants,
+      infinite: this._mode === 'infinite',
     });
   }
 
+  /** Coins and blueprints for an infinite run. Quit pays half coins and no blueprints. */
+  private payInfinite(quit: boolean): Reward {
+    const completed = this._run.roundsCompleted;
+    const reached = this._run.roundReached;
+    const coins = quit ? infiniteQuitCoins(completed) : infiniteCoins(completed);
+    const blueprints = quit ? 0 : infiniteBlueprints(completed);
+    this._lastRecord = reached > this._save.infiniteBest;
+    this.setSave(grantInfinite(this._save, coins, blueprints, reached));
+    return { stars: 0, coins, blueprints, firstClear: false, firstClearCoins: 0 };
+  }
+
   private resetRun(): void {
+    if (this._mode === 'infinite') {
+      this._themeLevel = getLevel(this.data, 1);
+    }
     this._run = this.newRun();
     this._elapsed = 0;
     this._offer = null;

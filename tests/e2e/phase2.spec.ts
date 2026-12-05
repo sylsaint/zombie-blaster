@@ -177,9 +177,13 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
   let sawTelegraph = false;
   let sawStun = false;
   let sawRage = false;
+  const seenKinds = new Set<string>();
   await pump(page, async (d) => {
     if (d.screen !== 'playing') {
       return false;
+    }
+    if (d.bossWindupKind) {
+      seenKinds.add(d.bossWindupKind);
     }
     if ((d.bossWindupKind === 'rock' || d.bossWindupKind === 'charge') && d.bossWindup >= 0.3) {
       sawTelegraph = true;
@@ -190,7 +194,9 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
     }
     if (d.bossPhase >= 1 && !shotBoss) {
       shotBoss = true;
-      await shot(page, 'level3-boss.png');
+      // A slow canvas screenshot must not stall the poll: at 2× the charge
+      // telegraph is gone in under a second of real time.
+      void shot(page, 'level3-boss.png');
     }
     if (d.bossVulnerable) {
       sawStun = true;
@@ -204,7 +210,7 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
     }
     return sawTelegraph && sawStun && sawRage;
   }, 180_000);
-  expect(sawTelegraph, 'no ground telegraph while the mini-boss was winding up').toBe(true);
+  expect(sawTelegraph, `no ground telegraph while the mini-boss was winding up (saw ${[...seenKinds].join(',') || 'none'})`).toBe(true);
   expect(sawStun, 'the charge never left the boss stunned').toBe(true);
   expect(sawRage, 'rage did not raise the battle BGM').toBe(true);
   expect(problems, problems.join('\n')).toEqual([]);
@@ -368,5 +374,56 @@ test('a first clear says the bonus is included in the coin total', async ({ page
   await shot(page, 'results-first-clear.png');
   expect(end.bolts).toBe(0);
   expect(end.zones).toBe(0);
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('infinite mode stays locked until level 6 is cleared, then starts from the menu', async ({ page }) => {
+  test.setTimeout(60_000);
+  const problems = watchProblems(page);
+  await page.goto('./');
+  await waitForBoot(page);
+  const locked = page.getByTestId('infinite-btn');
+  await expect(locked).toHaveAttribute('data-state', 'locked');
+  await expect(locked).toHaveAttribute('title', '通关第 6 关后解锁');
+  await tapSettled(page, 'infinite-btn');
+  await expect(page.getByText('通关第 6 关后解锁')).toBeVisible();
+  expect((await debug(page)).screen).toBe('menu');
+  expect((await debug(page)).mode).toBe('campaign');
+
+  await seed(page, {
+    version: 2,
+    coins: 0,
+    blueprints: 0,
+    unlocked: 6,
+    selectedLevel: 1,
+    levels: { ...clearedLevels(5), '6': { cleared: true, bestStars: 1 } },
+    armory: { gun: 0, wall: 0, crit: 0 },
+    startCore: null,
+    settings: { muted: true, shake: true, haptics: false },
+  });
+  await page.goto('./?speed=4');
+  await waitForBoot(page);
+  const open = page.getByTestId('infinite-btn');
+  await expect(open).toHaveAttribute('data-state', 'open');
+  await tapSettled(page, 'infinite-btn');
+  await expect.poll(async () => (await debug(page)).screen).toBe('playing');
+  const playing = await debug(page);
+  expect(playing.mode).toBe('infinite');
+  expect(playing.round).toBe(1);
+  expect(playing.grunts).toBeLessThanOrEqual(48);
+  expect(playing.drawCalls).toBeGreaterThan(0);
+  expect(playing.drawCalls).toBeLessThanOrEqual(38);
+  expect(playing.perfTemperatureC).toBeNull();
+  expect(playing.perfBatteryPercent).toBeNull();
+  await expect(page.getByTestId('wave-chip')).toHaveText('第 1 轮');
+  await expect(page.getByTestId('hud-level')).toContainText('腐路暴徒');
+  await expect(page.getByTestId('hud-level')).toContainText('腐路领主');
+  await tapSettled(page, 'pause-btn');
+  await tapSettled(page, 'back-btn');
+  await expect.poll(async () => (await debug(page)).screen).toBe('menu');
+  expect((await debug(page)).infiniteBest).toBeGreaterThanOrEqual(1);
+  await page.reload();
+  await waitForBoot(page);
+  await expect(page.getByTestId('infinite-btn')).toContainText('最高');
   expect(problems, problems.join('\n')).toEqual([]);
 });
