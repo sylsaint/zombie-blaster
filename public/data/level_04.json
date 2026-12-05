@@ -227,6 +227,12 @@
           "count": 6,
           "delay": 2,
           "over": 4
+        },
+        {
+          "enemy": "skyraker_boss",
+          "count": 1,
+          "delay": 3,
+          "over": 0
         }
       ]
     }

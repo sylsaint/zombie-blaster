@@ -71,9 +71,9 @@ export function legacyEnemyGlb(model: LegacyEnemyModel): string {
 export type EnemyVisual = { kind: 'grunt'; id: GruntMesh } | { kind: 'legacy'; model: LegacyEnemyModel };
 
 /**
- * Eight grunt ids (plus `flame`) use their own v0.5 mesh. Anything else keeps the
- * v3 elite / boss mesh selected by `spec.model`. A stray walker or runner id still
- * lands on the matching v0.5 grunt so it is not drawn as an elite.
+ * Eight grunt ids (plus `flame`) use their own v0.5 mesh. Elites and campaign bosses
+ * stay on the shipped v3 meshes until the thickened art pass replaces them. A stray
+ * walker or runner id still lands on the matching v0.5 grunt so it is not drawn as an elite.
  */
 export function resolveEnemyVisual(enemyId: string, model: EnemyModel): EnemyVisual {
   const grunt = gruntMeshForEnemy(enemyId);

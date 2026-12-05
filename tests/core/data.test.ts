@@ -39,13 +39,15 @@ describe('level_01.json · 城郊公路', () => {
   const data = gameData();
   const level = getLevel(data, 1);
 
-  it('has 320 enemies plus one teaching elite and no resistances', () => {
+  it('has 320 grunts, one teaching elite, the highway boss, and no resistances', () => {
     expect(level.title).toBe('城郊公路');
     expect(level.gruntTotal).toBe(320);
     const counts = byEnemy(level);
     expect(countSpawns(level, data.enemies, false)).toBe(320);
-    expect(countSpawns(level, data.enemies, true)).toBe(1);
     expect(counts.get('elite')).toBe(1);
+    expect(counts.get('highway_boss')).toBe(1);
+    expect(data.enemies.get('highway_boss')?.name).toBe('腐路领主');
+    expect(data.enemies.get('highway_boss')?.hp).toBe(8000);
     for (const id of counts.keys()) {
       const resist = data.enemies.get(id)?.resist;
       expect(resist, id).toBeDefined();

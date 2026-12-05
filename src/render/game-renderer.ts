@@ -141,6 +141,7 @@ export class GameRenderer {
       this.hero.load(cache, this.palette),
       this.enemies.load(cache, this.palette),
       this.effects.loadCar(cache, this.palette),
+      this.effects.loadSkillProps(cache, this.palette),
       this.battlefield.loadProps(cache, this.palette),
     ]);
     return results.slice(0, 3).every(Boolean);

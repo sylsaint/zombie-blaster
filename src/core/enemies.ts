@@ -11,7 +11,7 @@ export type EnemyModel = (typeof ENEMY_MODELS)[number];
 export const ENEMY_ROLES = ['grunt', 'bomber'] as const;
 export type EnemyRole = (typeof ENEMY_ROLES)[number];
 
-export const BOSS_KINDS = ['none', 'iron', 'mutant'] as const;
+export const BOSS_KINDS = ['none', 'highway', 'acid', 'iron', 'skyraker', 'twin', 'mutant'] as const;
 export type BossKind = (typeof BOSS_KINDS)[number];
 
 export interface EnemySpec {

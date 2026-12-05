@@ -58,6 +58,8 @@ const GOLD = new Color(PALETTE.fireGold);
 const BOMB_A = new Color(0xff4d4d);
 const BOMB_B = new Color(0xffd166);
 const RAGE = new Color(0xff5a5a);
+const TWIN_ICE = new Color(0x7ce8ff);
+const TWIN_FIRE = new Color(0xff6b35);
 const WING = new Color(0xc77dff);
 
 const GRUNT_SHAPE: Record<GruntMesh, { h: number; r: number; color: number; capacity: number }> = {
@@ -254,6 +256,8 @@ export class EnemyView {
       this.tint.copy(BOMB_A).lerp(BOMB_B, 0.5 + 0.5 * Math.sin(time * Math.PI * 8));
     } else if (alive && e.spec.boss === 'iron' && e.bossPhase >= 2) {
       this.tint.copy(RAGE);
+    } else if (alive && e.spec.boss === 'twin') {
+      this.tint.lerp(e.bossPhase >= 2 ? TWIN_FIRE : TWIN_ICE, 0.45);
     }
     if (!alive) {
       this.color.copy(DEAD).multiply(this.tint);

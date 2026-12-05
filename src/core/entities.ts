@@ -38,23 +38,56 @@ export interface Enemy {
   bossTimer: number;
   /** Phase-3 mutant: seconds until the next runner wave. */
   runnerTimer: number;
+  /** Highway boss: seconds until the stationed ground slam. */
+  bossTimerB: number;
+  /** How many scripted throws this boss has started. Drives 1-then-2 rocks and barriers. */
+  bossCasts: number;
   /** Post-charge punish window: damage taken is doubled (enemies.md §3). */
   vulnerableT: number;
   shield: boolean;
-  /** Charge dash in progress (after the ground telegraph). */
+  /** Charge or dive in progress (after the ground telegraph). */
   dashing: boolean;
+  /** Skyraker dive: the strike has landed and the boss is returning to its hold. */
+  dashBack: boolean;
   windup: BossWindup | null;
 }
 
-export type BossWindupKind = 'rock' | 'charge' | 'acid' | 'slam';
+export type BossWindupKind = 'barrier' | 'rock' | 'charge' | 'rain' | 'acid' | 'slam' | 'dive' | 'drop' | 'ice' | 'flame';
+
+export interface BossMark {
+  x: number;
+  z: number;
+}
 
 export interface BossWindup {
   kind: BossWindupKind;
   /** Seconds elapsed. */
   t: number;
   duration: number;
-  /** Lane the telegraph is painted on. */
+  /** First mark, kept so older readers still see a lane. */
   x: number;
+  marks: BossMark[];
+  /** Iron rocks: this throw also calls in runners. */
+  summon: boolean;
+}
+
+/** Skill prop in flight (路障 / 巨石 / 冰锥). Damage is applied when the telegraph resolves. */
+export interface BossProp {
+  kind: 'barrier' | 'rock' | 'ice';
+  owner: number;
+  x: number;
+  y: number;
+  z: number;
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+  arc: number;
+  t: number;
+  duration: number;
+  alive: boolean;
 }
 
 /** Visual families of projectiles; the renderer picks mesh and colour from these. */
@@ -145,7 +178,7 @@ export interface Zone {
 export interface Telegraph {
   id: number;
   owner: number;
-  kind: 'circle' | 'lane';
+  kind: 'circle' | 'lane' | 'fan';
   x: number;
   z: number;
   t: number;
@@ -189,6 +222,8 @@ export interface AcidBall {
   vz: number;
   damage: number;
   alive: boolean;
+  /** Boss acid shots use fx_acid_orb. Spitter blobs stay on the procedural mesh. */
+  orb?: boolean;
 }
 
 export interface MuzzleFlash {
