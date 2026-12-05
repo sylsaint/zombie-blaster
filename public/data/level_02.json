@@ -68,7 +68,8 @@
         { "enemy": "walker", "count": 26, "delay": 0, "over": 5 },
         { "enemy": "runner", "count": 30, "delay": 0.3, "over": 4 },
         { "enemy": "spitter", "count": 12, "delay": 0.5, "over": 4 },
-        { "enemy": "elite", "count": 2, "delay": 2, "over": 1 }
+        { "enemy": "elite", "count": 2, "delay": 2, "over": 1 },
+        { "enemy": "acid_boss", "count": 1, "delay": 3, "over": 0 }
       ]
     }
   ]

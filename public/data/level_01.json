@@ -56,7 +56,8 @@
       "at": 68,
       "groups": [
         { "enemy": "walker", "count": 52, "delay": 0, "over": 5 },
-        { "enemy": "runner", "count": 32, "delay": 0.4, "over": 4 }
+        { "enemy": "runner", "count": 32, "delay": 0.4, "over": 4 },
+        { "enemy": "highway_boss", "count": 1, "delay": 3, "over": 0 }
       ]
     }
   ]

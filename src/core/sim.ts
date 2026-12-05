@@ -1,46 +1,41 @@
 import { affixParam, AFFIX_IDS, GUN_AFFIXES, type AffixId } from './affixes';
+import {
+  ACID_BOSS,
+  BOSS_INTERRUPT_STUN,
+  HIGHWAY_BOSS,
+  IRON_BOSS,
+  MUTANT_BOSS,
+  SKYRAKER_BOSS,
+  TELEGRAPH_HOLD,
+  TWIN_BOSS,
+  bossApproach,
+  bossFreezeBreaks,
+  bossHoldZ,
+  bossPhaseFor,
+  bossStunBreaks,
+  throwCount,
+  throwSummons,
+} from './bosses';
 import type { BuildView } from './cards';
 import { xpForLevelUp, type CombatConfig, type Element } from './config';
 import { enemySpec, type GameData } from './data';
-import type { AcidBall, Arc, Bolt, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
+import type { AcidBall, Arc, Bolt, BossMark, BossProp, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
 import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
 import type { Outcome, RunSummary } from './rewards';
 import { Rng } from './rng';
 import { skillImpl } from './skills/registry';
 import type { DamageOptions, ProjectileInit, SkillHost, SkillState, ZoneInit } from './skills/types';
 
-/** Boss numbers from enemies.md §3. Warnings are all ≥ 1.5 s. */
-export const IRON_BOSS = {
-  phase2Hp: 0.5,
-  holdZ: -7,
-  summonInterval: 6,
-  summonRunners: 8,
-  rockWarning: 1.5,
-  rockDamage: 80,
-  chargeInterval: 8,
-  chargeWarning: 1.8,
-  chargeDamage: 150,
-  stun: 2.5,
-} as const;
-export const MUTANT_BOSS = {
-  phase2Hp: 0.65,
-  phase3Hp: 0.3,
-  holdZ: [-10, -7, -7] as const,
-  acidInterval: 6,
-  acidWarning: 1.5,
-  acidDamage: 70,
-  slamInterval: 7,
-  slamWarning: 1.5,
-  bombers: 4,
-  flyers: 5,
-  chargeInterval: 6,
-  chargeWarning: 1.5,
-  chargeDamage: 180,
-  stun: 2.5,
-  runnerInterval: 3,
-  runnerCount: 4,
-  mixed: { walker: 3, runner: 3, spitter: 2 } as const,
-} as const;
+export {
+  ACID_BOSS,
+  BOSS_INTERRUPT_STUN,
+  HIGHWAY_BOSS,
+  IRON_BOSS,
+  MUTANT_BOSS,
+  SKYRAKER_BOSS,
+  TWIN_BOSS,
+  bossWarningDurations,
+} from './bosses';
 export const BOSS_DASH_SPEED = 26;
 /** Stun-window punish (enemies.md §3): damage taken ×2, 30 ms hit-stop at most once per 0.5 s. */
 export const VULN_DAMAGE = 2;
@@ -193,6 +188,7 @@ export class Run implements SkillHost, BuildView {
   readonly arcs: Arc[] = [];
   readonly bolts: Bolt[] = [];
   readonly acid: AcidBall[] = [];
+  readonly props: BossProp[] = [];
   readonly muzzles: MuzzleFlash[] = [];
   readonly impacts: Impact[] = [];
   readonly telegraphs: Telegraph[] = [];
@@ -409,6 +405,7 @@ export class Run implements SkillHost, BuildView {
     this.moveProjectiles(dt);
     this.moveEnemies(dt);
     this.moveAcid(dt);
+    this.moveProps(dt);
     this.tickZones(dt);
     this.tickTimers(dt);
     this.resolve();
@@ -469,11 +466,14 @@ export class Run implements SkillHost, BuildView {
       lastElement: 'physical',
       phase: this.rng.range(0, Math.PI * 2),
       bossPhase: spec.boss === 'none' ? 0 : 1,
-      bossTimer: spec.boss === 'none' ? 0 : 2,
+      bossTimer: spec.boss === 'none' ? 0 : 0.6,
       runnerTimer: MUTANT_BOSS.runnerInterval,
+      bossTimerB: spec.boss === 'highway' ? HIGHWAY_BOSS.slamInterval : 0,
+      bossCasts: 0,
       vulnerableT: 0,
       shield: false,
       dashing: false,
+      dashBack: false,
       windup: null,
     };
     this.enemies.push(e);
@@ -842,7 +842,7 @@ export class Run implements SkillHost, BuildView {
     if (e.state !== 'alive' || !(amount > 0)) {
       return;
     }
-    let mult = e.spec.resist[element];
+    let mult = this.resistMul(e, element);
     if (opts.bullet && element === 'physical') {
       mult *= e.spec.bulletResist;
     }
@@ -887,7 +887,7 @@ export class Run implements SkillHost, BuildView {
       e.slowAmount = Math.max(e.slowT > 0 ? e.slowAmount : 0, opts.slow.amount);
       e.slowT = Math.max(e.slowT, opts.slow.time);
     }
-    if (opts.freeze && !e.spec.freezeImmune) {
+    if (opts.freeze && !this.ignoresFreeze(e)) {
       if (e.frozenT <= 0) {
         this.events.push({ type: 'freeze', x: e.x, z: e.z });
       }
@@ -1311,6 +1311,7 @@ export class Run implements SkillHost, BuildView {
     this.impacts.length = 0;
     this.zones.length = 0;
     this.acid.length = 0;
+    this.props.length = 0;
     this.projectiles.length = 0;
     this.telegraphs.length = 0;
     this.shockwaveT = -1;
@@ -1360,6 +1361,28 @@ export class Run implements SkillHost, BuildView {
     });
   }
 
+  /** 冰火共生体 flips resists with the core. Other enemies use the data table. */
+  private resistMul(e: Enemy, element: Element): number {
+    if (e.spec.boss === 'twin') {
+      if (e.bossPhase <= 1) {
+        return element === 'fire' ? 1.5 : 1;
+      }
+      if (element === 'fire') {
+        return 0.5;
+      }
+      return element === 'ice' ? 1.5 : 1;
+    }
+    return e.spec.resist[element];
+  }
+
+  /** Ice-core twin boss and any data-flagged enemy ignore freeze. */
+  private ignoresFreeze(e: Enemy): boolean {
+    if (e.spec.boss === 'twin') {
+      return e.bossPhase <= 1;
+    }
+    return e.spec.freezeImmune;
+  }
+
   private vulnerability(e: Enemy): number {
     let v = 0;
     for (const z of this.zones) {
@@ -1383,22 +1406,31 @@ export class Run implements SkillHost, BuildView {
       this.dashBoss(e, dt);
       return;
     }
-    if (e.windup?.kind === 'charge' && (e.frozenT > 0 || (e.stunT > 0 && e.vulnerableT <= 0))) {
-      this.cancelWindup(e);
-    }
-    if (e.frozenT > 0 || e.stunT > 0) {
-      return;
-    }
     if (e.windup) {
       e.windup.t += dt;
-      e.bossTimer -= dt;
+      if (e.windup.t >= TELEGRAPH_HOLD && this.windupBroken(e)) {
+        this.cancelWindup(e, true);
+        return;
+      }
+      const frozen = e.frozenT > 0 && bossFreezeBreaks(e.spec.boss, e.bossPhase);
+      if (frozen || e.stunT > 0) {
+        return;
+      }
+      if (e.windup.kind !== 'charge') {
+        this.holdBoss(e, dt);
+      }
+      this.tickBossClocks(e, dt);
       if (e.windup.t >= e.windup.duration) {
         this.resolveWindup(e);
       }
       return;
     }
+    const frozen = e.frozenT > 0 && bossFreezeBreaks(e.spec.boss, e.bossPhase);
+    if (frozen || e.stunT > 0) {
+      return;
+    }
     this.holdBoss(e, dt);
-    e.bossTimer -= dt;
+    this.tickBossClocks(e, dt);
     if (e.spec.boss === 'mutant' && e.bossPhase >= 3) {
       e.runnerTimer -= dt;
       if (e.runnerTimer <= 0) {
@@ -1406,65 +1438,176 @@ export class Run implements SkillHost, BuildView {
         this.summon('runner', MUTANT_BOSS.runnerCount, e);
       }
     }
-    if (e.bossTimer <= 0) {
+    if (this.bossReady(e)) {
       this.startBossAction(e);
     }
   }
 
+  private tickBossClocks(e: Enemy, dt: number): void {
+    e.bossTimer -= dt;
+    if (e.spec.boss === 'highway' && e.z >= HIGHWAY_BOSS.holdZ - 0.2) {
+      e.bossTimerB -= dt;
+    }
+  }
+
+  private bossReady(e: Enemy): boolean {
+    if (e.bossTimer <= 0) {
+      return true;
+    }
+    return e.spec.boss === 'highway' && e.z >= HIGHWAY_BOSS.holdZ - 0.2 && e.bossTimerB <= 0;
+  }
+
+  /** Freeze or a non-punish stun breaks a wind-up, except ice-core freeze and the flying boss's car stun. */
+  private windupBroken(e: Enemy): boolean {
+    const freeze = e.frozenT > 0 && bossFreezeBreaks(e.spec.boss, e.bossPhase);
+    const stun = e.stunT > 0 && e.vulnerableT <= 0 && bossStunBreaks(e.spec.boss);
+    return freeze || stun;
+  }
+
   private advanceBossPhase(e: Enemy): void {
     const ratio = e.maxHp > 0 ? e.hp / e.maxHp : 0;
-    const phase = e.spec.boss === 'iron' ? (ratio <= IRON_BOSS.phase2Hp ? 2 : 1) : ratio <= MUTANT_BOSS.phase3Hp ? 3 : ratio <= MUTANT_BOSS.phase2Hp ? 2 : 1;
+    const phase = bossPhaseFor(e.spec.boss, ratio);
     if (phase === e.bossPhase) {
       return;
     }
     e.bossPhase = phase;
     e.shield = e.spec.boss === 'mutant' && phase === 2;
     e.dashing = false;
+    e.dashBack = false;
     this.cancelWindup(e);
     e.bossTimer = 1.2;
     this.events.push({ type: 'bossPhase', id: e.spec.id, phase, rage: phase >= 2 });
   }
 
   private holdBoss(e: Enemy, dt: number): void {
-    const hold = e.spec.boss === 'iron' ? IRON_BOSS.holdZ : (MUTANT_BOSS.holdZ[e.bossPhase - 1] ?? -10);
+    const hold = bossHoldZ(e.spec.boss, e.bossPhase);
+    const speed = bossApproach(e.spec.boss);
     if (e.z < hold - 0.05) {
-      e.z = Math.min(hold, e.z + e.spec.speed * dt);
+      e.z = Math.min(hold, e.z + speed * dt);
     } else if (e.z > hold + 0.05) {
-      e.z = Math.max(hold, e.z - e.spec.speed * 1.4 * dt);
+      e.z = Math.max(hold, e.z - speed * dt);
     }
   }
 
   private startBossAction(e: Enemy): void {
-    if (e.spec.boss === 'iron') {
-      if (e.bossPhase <= 1) {
-        e.bossTimer = IRON_BOSS.summonInterval;
-        this.beginWindup(e, 'rock', IRON_BOSS.rockWarning, this.rng.range(-3.2, 3.2));
-      } else {
-        e.bossTimer = IRON_BOSS.chargeInterval;
-        this.beginWindup(e, 'charge', IRON_BOSS.chargeWarning, e.x);
+    switch (e.spec.boss) {
+      case 'highway': {
+        const stationed = e.z >= HIGHWAY_BOSS.holdZ - 0.2;
+        const slamDue = stationed && e.bossTimerB <= 0;
+        const throwDue = e.bossTimer <= 0;
+        if (slamDue && (!throwDue || e.bossTimerB <= e.bossTimer)) {
+          e.bossTimerB = HIGHWAY_BOSS.slamInterval;
+          this.beginWindup(e, 'slam', HIGHWAY_BOSS.slamWarning, [this.wallMark(e.x)]);
+        } else {
+          e.bossTimer = HIGHWAY_BOSS.barrierInterval;
+          const n = throwCount(e.bossCasts);
+          e.bossCasts += 1;
+          this.beginWindup(e, 'barrier', HIGHWAY_BOSS.barrierWarning, this.spreadMarks(n));
+        }
+        return;
       }
-      return;
-    }
-    if (e.bossPhase <= 1) {
-      e.bossTimer = MUTANT_BOSS.acidInterval;
-      this.beginWindup(e, 'acid', MUTANT_BOSS.acidWarning, this.rng.range(-3, 3));
-    } else if (e.bossPhase === 2) {
-      e.bossTimer = MUTANT_BOSS.slamInterval;
-      this.beginWindup(e, 'slam', MUTANT_BOSS.slamWarning, e.x);
-    } else {
-      e.bossTimer = MUTANT_BOSS.chargeInterval;
-      this.beginWindup(e, 'charge', MUTANT_BOSS.chargeWarning, e.x);
+      case 'acid': {
+        e.bossTimer = ACID_BOSS.interval;
+        const n = e.bossPhase <= 1 ? ACID_BOSS.phase1Marks : ACID_BOSS.phase2Marks;
+        this.beginWindup(e, 'rain', ACID_BOSS.warning, this.spreadMarks(n));
+        return;
+      }
+      case 'iron':
+        if (e.bossPhase <= 1) {
+          e.bossTimer = IRON_BOSS.rockInterval;
+          const n = throwCount(e.bossCasts);
+          const summon = throwSummons(e.bossCasts);
+          e.bossCasts += 1;
+          this.beginWindup(e, 'rock', IRON_BOSS.rockWarning, this.spreadMarks(n), summon);
+        } else {
+          e.bossTimer = IRON_BOSS.chargeInterval;
+          this.beginWindup(e, 'charge', IRON_BOSS.chargeWarning, [{ x: e.x, z: e.z }]);
+        }
+        return;
+      case 'skyraker':
+        if (e.bossPhase <= 1) {
+          e.bossTimer = SKYRAKER_BOSS.diveInterval;
+          this.beginWindup(e, 'dive', SKYRAKER_BOSS.diveWarning, [{ x: e.x, z: e.z }]);
+        } else {
+          e.bossTimer = SKYRAKER_BOSS.dropInterval;
+          this.beginWindup(e, 'drop', SKYRAKER_BOSS.dropWarning, [this.wallMark(e.x)]);
+        }
+        return;
+      case 'twin':
+        e.bossTimer = TWIN_BOSS.interval;
+        if (e.bossPhase <= 1) {
+          this.beginWindup(e, 'ice', TWIN_BOSS.warning, this.spreadMarks(TWIN_BOSS.iceLanes));
+        } else {
+          this.beginWindup(e, 'flame', TWIN_BOSS.warning, [this.wallMark(e.x)]);
+        }
+        return;
+      case 'mutant':
+        if (e.bossPhase <= 1) {
+          e.bossTimer = MUTANT_BOSS.acidInterval;
+          const x = this.rng.range(-3, 3);
+          const x2 = Math.min(4, Math.max(-4, -x));
+          this.beginWindup(e, 'acid', MUTANT_BOSS.acidWarning, [this.wallMark(x), this.wallMark(x2)]);
+        } else if (e.bossPhase === 2) {
+          e.bossTimer = MUTANT_BOSS.slamInterval;
+          this.beginWindup(e, 'slam', MUTANT_BOSS.slamWarning, [this.wallMark(e.x)]);
+        } else {
+          e.bossTimer = MUTANT_BOSS.chargeInterval;
+          this.beginWindup(e, 'charge', MUTANT_BOSS.chargeWarning, [{ x: e.x, z: e.z }]);
+        }
+        return;
+      case 'none':
+        return;
+      default: {
+        const unreachable: never = e.spec.boss;
+        return unreachable;
+      }
     }
   }
 
-  private beginWindup(e: Enemy, kind: BossWindupKind, duration: number, x: number): void {
-    e.windup = { kind, t: 0, duration, x };
-    const z = kind === 'charge' ? (e.z + this.combat.wall.meleeStopZ) / 2 : this.combat.wall.meleeStopZ;
-    this.telegraphs.push({ id: this.nextId++, owner: e.id, kind: kind === 'charge' ? 'lane' : 'circle', x, z, t: 0, duration });
-    if (kind === 'acid') {
-      this.telegraphs.push({ id: this.nextId++, owner: e.id, kind: 'circle', x: Math.min(4, Math.max(-4, -x)), z, t: 0, duration });
+  private beginWindup(e: Enemy, kind: BossWindupKind, duration: number, marks: BossMark[], summon = false): void {
+    const painted = marks.length > 0 ? marks : [this.wallMark(e.x)];
+    e.windup = { kind, t: 0, duration, x: painted[0]?.x ?? e.x, marks: painted, summon };
+    this.paintTelegraph(e, kind, duration, painted);
+    this.launchProps(e, kind, duration, painted);
+    this.events.push({ type: 'bossWindup', kind, x: e.windup.x, z: e.z, duration });
+  }
+
+  private paintTelegraph(e: Enemy, kind: BossWindupKind, duration: number, marks: BossMark[]): void {
+    if (kind === 'flame') {
+      this.telegraphs.push({ id: this.nextId++, owner: e.id, kind: 'fan', x: e.x, z: this.combat.wall.meleeStopZ, t: 0, duration });
+      return;
     }
-    this.events.push({ type: 'bossWindup', kind, x, z: e.z, duration });
+    const shape = kind === 'charge' || kind === 'dive' || kind === 'ice' ? 'lane' : 'circle';
+    for (const m of marks) {
+      const z = shape === 'lane' ? e.z : m.z;
+      this.telegraphs.push({ id: this.nextId++, owner: e.id, kind: shape, x: m.x, z, t: 0, duration });
+    }
+  }
+
+  private launchProps(e: Enemy, kind: BossWindupKind, duration: number, marks: BossMark[]): void {
+    if (kind !== 'barrier' && kind !== 'rock' && kind !== 'ice') {
+      return;
+    }
+    for (const m of marks) {
+      const falling = kind === 'ice';
+      this.props.push({
+        kind,
+        owner: e.id,
+        x: falling ? m.x : e.x,
+        y: falling ? 4.2 : 1.3,
+        z: falling ? m.z : e.z,
+        x0: falling ? m.x : e.x,
+        y0: falling ? 4.2 : 1.3,
+        z0: falling ? m.z : e.z,
+        x1: m.x,
+        y1: falling ? 0.35 : 0.45,
+        z1: m.z,
+        arc: falling ? 0 : kind === 'rock' ? 2.6 : 1.8,
+        t: 0,
+        duration,
+        alive: true,
+      });
+    }
   }
 
   private resolveWindup(e: Enemy): void {
@@ -1474,35 +1617,87 @@ export class Run implements SkillHost, BuildView {
     if (!windup) {
       return;
     }
-    if (windup.kind === 'rock') {
-      this.summon('runner', IRON_BOSS.summonRunners, e);
-      this.hitWall(IRON_BOSS.rockDamage, true);
-    } else if (windup.kind === 'charge') {
-      e.dashing = true;
-    } else if (windup.kind === 'acid') {
-      this.summon('walker', MUTANT_BOSS.mixed.walker, e);
-      this.summon('runner', MUTANT_BOSS.mixed.runner, e);
-      this.summon('spitter', MUTANT_BOSS.mixed.spitter, e);
-      const x2 = Math.min(4, Math.max(-4, -windup.x));
-      this.acid.push({ x: windup.x, z: e.z, vz: ACID_SPEED, damage: MUTANT_BOSS.acidDamage, alive: true });
-      this.acid.push({ x: x2, z: e.z, vz: ACID_SPEED, damage: MUTANT_BOSS.acidDamage, alive: true });
-      this.events.push({ type: 'spit', x: e.x, z: e.z });
-    } else {
-      this.summon('bomber', MUTANT_BOSS.bombers, e);
-      this.summon('flyer', MUTANT_BOSS.flyers, e);
+    const hits = Math.max(1, windup.marks.length);
+    switch (windup.kind) {
+      case 'barrier':
+        this.hitWall(HIGHWAY_BOSS.barrierDamage * hits, true);
+        return;
+      case 'rock':
+        if (windup.summon) {
+          this.summon('runner', IRON_BOSS.summonRunners, e);
+        }
+        this.hitWall(IRON_BOSS.rockDamage * hits, true);
+        return;
+      case 'rain':
+        this.hitWall(ACID_BOSS.damage * hits, true);
+        if (e.bossPhase >= 2) {
+          this.summon('spitter', ACID_BOSS.spitters, e);
+        }
+        return;
+      case 'acid':
+        this.summon('walker', MUTANT_BOSS.mixed.walker, e);
+        this.summon('runner', MUTANT_BOSS.mixed.runner, e);
+        this.summon('spitter', MUTANT_BOSS.mixed.spitter, e);
+        for (const m of windup.marks) {
+          this.acid.push({ x: m.x, z: e.z, vz: ACID_SPEED, damage: MUTANT_BOSS.acidDamage, alive: true, orb: true });
+        }
+        this.events.push({ type: 'spit', x: e.x, z: e.z });
+        return;
+      case 'slam':
+        if (e.spec.boss === 'highway') {
+          this.hitWall(HIGHWAY_BOSS.slamDamage, true);
+          this.shoveGrunts();
+        } else {
+          this.hitWall(MUTANT_BOSS.slamDamage, true);
+          this.summon('bomber', MUTANT_BOSS.bombers, e);
+          this.summon('flyer', MUTANT_BOSS.flyers, e);
+        }
+        return;
+      case 'charge':
+        e.dashing = true;
+        e.dashBack = false;
+        return;
+      case 'dive':
+        e.dashing = true;
+        e.dashBack = false;
+        return;
+      case 'drop':
+        this.summon('bomber', SKYRAKER_BOSS.bombers, e);
+        return;
+      case 'ice':
+        this.hitWall(TWIN_BOSS.iceDamage * hits, true);
+        return;
+      case 'flame':
+        this.hitWall(TWIN_BOSS.flameDamage, true);
+        return;
+      default: {
+        const unreachable: never = windup.kind;
+        return unreachable;
+      }
     }
   }
 
-  private cancelWindup(e: Enemy): void {
+  private cancelWindup(e: Enemy, punish = false): void {
     if (!e.windup) {
       return;
     }
     e.windup = null;
     this.dropTelegraphs(e.id);
+    this.dropProps(e.id);
     this.events.push({ type: 'bossInterrupt' });
+    if (punish) {
+      e.stunT = Math.max(e.stunT, BOSS_INTERRUPT_STUN);
+      e.vulnerableT = Math.max(e.vulnerableT, BOSS_INTERRUPT_STUN);
+      e.dashing = false;
+      e.dashBack = false;
+    }
   }
 
   private dashBoss(e: Enemy, dt: number): void {
+    if (e.spec.boss === 'skyraker') {
+      this.dashDive(e, dt);
+      return;
+    }
     e.z = Math.min(e.stopZ, e.z + BOSS_DASH_SPEED * dt);
     if (e.z < e.stopZ - 1e-4) {
       return;
@@ -1517,6 +1712,27 @@ export class Run implements SkillHost, BuildView {
     this.events.push({ type: 'bossStun', x: e.x, z: e.z });
   }
 
+  /** Short dive to the strike line, then back to the hold. The close pass does not camp. */
+  private dashDive(e: Enemy, dt: number): void {
+    const hold = SKYRAKER_BOSS.holdZ;
+    const strike = SKYRAKER_BOSS.diveStrikeZ;
+    if (!e.dashBack) {
+      e.z = Math.min(strike, e.z + BOSS_DASH_SPEED * dt);
+      if (e.z >= strike - 1e-4) {
+        e.z = strike;
+        this.hitWall(SKYRAKER_BOSS.diveDamage, true);
+        e.dashBack = true;
+      }
+      return;
+    }
+    e.z = Math.max(hold, e.z - BOSS_DASH_SPEED * dt);
+    if (e.z <= hold + 1e-4) {
+      e.z = hold;
+      e.dashing = false;
+      e.dashBack = false;
+    }
+  }
+
   private dropTelegraphs(owner: number): void {
     let w = 0;
     for (const tel of this.telegraphs) {
@@ -1525,6 +1741,60 @@ export class Run implements SkillHost, BuildView {
       }
     }
     this.telegraphs.length = w;
+  }
+
+  private dropProps(owner: number): void {
+    let w = 0;
+    for (const prop of this.props) {
+      if (prop.owner !== owner) {
+        this.props[w++] = prop;
+      }
+    }
+    this.props.length = w;
+  }
+
+  private wallMark(x: number): BossMark {
+    return { x, z: this.combat.wall.meleeStopZ };
+  }
+
+  private spreadMarks(count: number, half = 3.1): BossMark[] {
+    if (count <= 1) {
+      return [this.wallMark(0)];
+    }
+    const marks: BossMark[] = [];
+    for (let i = 0; i < count; i++) {
+      marks.push(this.wallMark(-half + (2 * half * i) / (count - 1)));
+    }
+    return marks;
+  }
+
+  private shoveGrunts(): void {
+    for (const o of this.enemies) {
+      if (o.state !== 'alive' || o.spec.elite || o.spec.boss !== 'none') {
+        continue;
+      }
+      if (o.z >= HIGHWAY_BOSS.slamReachZ) {
+        o.knockV += 9;
+      }
+    }
+  }
+
+  private moveProps(dt: number): void {
+    let w = 0;
+    for (const p of this.props) {
+      if (!p.alive) {
+        continue;
+      }
+      p.t += dt;
+      const k = Math.min(1, p.t / Math.max(1e-4, p.duration));
+      p.x = p.x0 + (p.x1 - p.x0) * k;
+      p.z = p.z0 + (p.z1 - p.z0) * k;
+      p.y = p.y0 + (p.y1 - p.y0) * k + Math.sin(k * Math.PI) * p.arc;
+      if (p.t < p.duration + SIM_STEP) {
+        this.props[w++] = p;
+      }
+    }
+    this.props.length = w;
   }
 
   private summon(id: string, count: number, boss: Enemy): void {

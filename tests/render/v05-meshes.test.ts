@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AIR_FEET_HOVER_Y } from '../../src/render/enemy-pose';
@@ -112,6 +112,10 @@ describe('v0.5 mesh paths', () => {
     expect(resolveEnemyVisual('elite', 'brute')).toEqual({ kind: 'legacy', model: 'brute' });
     expect(resolveEnemyVisual('iron_boss', 'iron')).toEqual({ kind: 'legacy', model: 'iron' });
     expect(resolveEnemyVisual('mutant_boss', 'mutant')).toEqual({ kind: 'legacy', model: 'mutant' });
+    expect(resolveEnemyVisual('highway_boss', 'brute')).toEqual({ kind: 'legacy', model: 'brute' });
+    expect(resolveEnemyVisual('skyraker_boss', 'brute')).toEqual({ kind: 'legacy', model: 'brute' });
+    expect(gruntMeshForEnemy('highway_boss')).toBeNull();
+    expect(gruntMeshForEnemy('twin_boss')).toBeNull();
     expect(gruntGlb('walker', 'high')).toBe('assets/models/v05/enm_walker.glb');
     expect(gruntGlb('walker', 'lod1')).toBe('assets/models/v05/enm_walker_lod1.glb');
     expect(gruntGlb('fire', 'lod1')).toBe('assets/models/v05/enm_fire_lod1.glb');
@@ -188,6 +192,35 @@ describe('v0.5 files on disk', () => {
     const v3Walker = readGlb(path.join(PUBLIC_MODELS, 'enm_walker.glb'));
     expect(v3Walker.attributes).toContain('TEXCOORD_1');
     expect(v3Walker.tris).not.toBe(readGlb(path.join(V05_PUBLIC, 'enm_walker.glb')).tris);
+  });
+});
+
+describe('v0.5 skill props, not the thin elite and boss bodies', () => {
+  const props = ['prop_l1_barrier.glb', 'prop_l3_rock.glb', 'fx_acid_orb.glb', 'fx_ice_spike.glb'];
+  const deferredBodies = [
+    'enm_elite_l1_highway.glb',
+    'enm_elite_l4_flyer.glb',
+    'boss_l1_highway.glb',
+    'boss_l4_skyraker.glb',
+    'boss_l5_twincore.glb',
+    'boss_iron_charger.glb',
+    'boss_mutant_beast.glb',
+  ];
+
+  it('ships the four skill props in both v0.5 dirs and leaves the thin bodies unwired', () => {
+    for (const name of props) {
+      const authoritative = statSync(path.join(V05_AUTHORITATIVE, name));
+      const served = statSync(path.join(V05_PUBLIC, name));
+      expect(authoritative.size).toBe(served.size);
+      expect(authoritative.size).toBeGreaterThan(100);
+      const info = readGlb(path.join(V05_PUBLIC, name));
+      expect(info.materials).toEqual(['mat_palette']);
+    }
+    for (const name of deferredBodies) {
+      expect(existsSync(path.join(V05_PUBLIC, name))).toBe(false);
+    }
+    expect(statSync(path.join(PUBLIC_MODELS, 'boss_iron_charger.glb')).size).toBeGreaterThan(100);
+    expect(statSync(path.join(PUBLIC_MODELS, 'boss_mutant_beast.glb')).size).toBeGreaterThan(100);
   });
 });
 

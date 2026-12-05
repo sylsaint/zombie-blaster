@@ -127,6 +127,10 @@ export class EffectsView {
   private readonly strikeDark: Mesh;
   private readonly strikeDarkMat: MeshBasicMaterial;
   private readonly acid: Batch;
+  private readonly acidOrbs: Batch;
+  private readonly barriers: Batch;
+  private readonly rocks: Batch;
+  private readonly spikes: Batch;
   private readonly cars: Batch;
   private readonly molotovs: Batch;
   private readonly flames: Batch;
@@ -201,11 +205,15 @@ export class EffectsView {
     this.strikeDark.renderOrder = 2;
     this.strikeCyan.renderOrder = 3;
     this.acid = new Batch(new IcosahedronGeometry(0.24, 0), new MeshBasicMaterial({ color: 0xffffff }), 40);
+    this.acidOrbs = new Batch(new IcosahedronGeometry(0.22, 1), new MeshLambertMaterial({ color: 0x9ef01a, flatShading: true }), 16);
+    this.barriers = new Batch(new BoxGeometry(0.16, 0.9, 0.7), new MeshLambertMaterial({ color: 0xc4b08a, flatShading: true }), 8);
+    this.rocks = new Batch(new IcosahedronGeometry(0.36, 0), new MeshLambertMaterial({ color: 0x8a8175, flatShading: true }), 8);
+    this.spikes = new Batch(new ConeGeometry(0.16, 0.7, 5), new MeshLambertMaterial({ color: 0x9fe9ff, flatShading: true }), 12);
     this.cars = new Batch(new BoxGeometry(2.16, 1.05, 3.38), new MeshLambertMaterial({ color: 0x2f6fd0, flatShading: true }), 4);
     this.molotovs = new Batch(new CylinderGeometry(0.12, 0.14, 0.42, 6), glowMaterial(0.9), 8);
     this.flames = new Batch(new ConeGeometry(0.28, 0.9, 5).translate(0, 0.45, 0), glowMaterial(0.85), 160);
     this.tornados = new Batch(new ConeGeometry(1, 1.6, 7).translate(0, 0.8, 0), glowMaterial(0.55), 12);
-    this.lanes = new Batch(new BoxGeometry(0.45, 0.05, 1), glowMaterial(0.8), 4);
+    this.lanes = new Batch(new BoxGeometry(0.45, 0.05, 1), glowMaterial(0.8), 16);
 
     this.shockwaveMat = glowMaterial(0.85);
     this.shockwaveMat.color.setHex(PALETTE.cyan);
@@ -242,6 +250,10 @@ export class EffectsView {
       this.fireCores.mesh,
       this.icicles.mesh,
       this.acid.mesh,
+      this.acidOrbs.mesh,
+      this.barriers.mesh,
+      this.rocks.mesh,
+      this.spikes.mesh,
       this.molotovs.mesh,
       this.flames.mesh,
       this.tornados.mesh,
@@ -271,7 +283,7 @@ export class EffectsView {
       this.roundGhosts.length = 0;
       this.moteMark.clear();
     }
-    const batches = [this.bulletHeads, this.bulletTrails, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.boltSilhouette, this.arcs, this.acid, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
+    const batches = [this.bulletHeads, this.bulletTrails, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.boltSilhouette, this.arcs, this.acid, this.acidOrbs, this.barriers, this.rocks, this.spikes, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
     for (const b of batches) {
       b.begin();
     }
@@ -280,6 +292,7 @@ export class EffectsView {
       this.blasts(run, time);
       this.lightning(run);
       this.acidBalls(run);
+      this.skillProps(run);
       this.telegraphs(run, time);
       const gun = run.gunLevel;
       const muzzleScale = gun >= 5 ? 1.42 : gun >= 1 ? 1.21 : 1;
@@ -453,6 +466,31 @@ export class EffectsView {
   }
 
   /** Swaps the box placeholder for prop_armored_car.glb. A missing file keeps the box and warns once. */
+  /** Skill props only. Elite and boss body meshes stay on the shipped files. */
+  async loadSkillProps(cache: { get(path: string): Promise<BufferGeometry> }, palette: Texture | null): Promise<boolean> {
+    const jobs: [Batch, string, number][] = [
+      [this.barriers, 'assets/models/v05/prop_l1_barrier.glb', 0xc4b08a],
+      [this.rocks, 'assets/models/v05/prop_l3_rock.glb', 0x8a8175],
+      [this.acidOrbs, 'assets/models/v05/fx_acid_orb.glb', 0x9ef01a],
+      [this.spikes, 'assets/models/v05/fx_ice_spike.glb', 0x9fe9ff],
+    ];
+    let ok = true;
+    for (const [batch, path, fallback] of jobs) {
+      try {
+        const geo = await cache.get(path);
+        const mesh = batch.mesh;
+        mesh.geometry.dispose();
+        (mesh.material as MeshLambertMaterial).dispose();
+        mesh.geometry = geo;
+        mesh.material = paletteMaterial(palette, fallback);
+      } catch (err) {
+        ok = false;
+        console.warn(`[zombie-blaster] ${path} unavailable, using fallback geometry:`, err);
+      }
+    }
+    return ok;
+  }
+
   async loadCar(cache: { get(path: string): Promise<BufferGeometry> }, palette: Texture | null): Promise<boolean> {
     try {
       const geo = await cache.get('assets/models/prop_armored_car.glb');
@@ -659,12 +697,36 @@ export class EffectsView {
 
   private acidBalls(run: Run): void {
     this.c.setHex(PALETTE.acid);
+    const orb = this.c2.setHex(0xffffff);
     for (const a of run.acid) {
       if (!a.alive) {
         continue;
       }
       const prog = Math.min(Math.max((a.z - SPITTER_STOP_Z) / (-0.6 - SPITTER_STOP_Z), 0), 1);
-      this.acid.push(a.x, 1.0 + Math.sin(prog * Math.PI) * 1.6, a.z, prog * 8, prog * 5, 0, 1, 1, 1, this.c);
+      const y = 1.0 + Math.sin(prog * Math.PI) * 1.6;
+      if (a.orb) {
+        this.acidOrbs.push(a.x, y, a.z, prog * 6, prog * 4, 0, 1.7, 1.7, 1.7, orb);
+      } else {
+        this.acid.push(a.x, y, a.z, prog * 8, prog * 5, 0, 1, 1, 1, this.c);
+      }
+    }
+  }
+
+  /** 路障 / 巨石 / 冰锥. Empty batches stay hidden, so a quiet wave pays no extra draw. */
+  private skillProps(run: Run): void {
+    this.c.setHex(0xffffff);
+    for (const p of run.props) {
+      if (!p.alive) {
+        continue;
+      }
+      const yaw = Math.atan2(p.x1 - p.x0, p.z1 - p.z0);
+      if (p.kind === 'barrier') {
+        this.barriers.push(p.x, p.y, p.z, yaw, 0, 0, 1, 1, 1, this.c);
+      } else if (p.kind === 'rock') {
+        this.rocks.push(p.x, p.y, p.z, yaw, p.t * 4, 0, 1.35, 1.35, 1.35, this.c);
+      } else {
+        this.spikes.push(p.x, p.y, p.z, 0, 0, 0, 1.2, 1.2, 1.2, this.c);
+      }
     }
   }
 
@@ -673,10 +735,20 @@ export class EffectsView {
     for (const tel of run.telegraphs) {
       const k = 0.55 + 0.45 * Math.sin(time * 10);
       this.c.setHex(0xff3b30).multiplyScalar(k);
-      if (tel.kind === 'lane') {
-        const len = Math.max(1, Math.abs(tel.z - run.combat.wall.meleeStopZ) + Math.abs((run.boss()?.z ?? tel.z) - run.combat.wall.meleeStopZ));
-        const mid = ((run.boss()?.z ?? -7) + run.combat.wall.meleeStopZ) / 2;
-        this.lanes.push(tel.x, 0.07, mid, 0, 0, 0, 1, 1, len, this.c);
+      if (tel.kind === 'lane' || tel.kind === 'fan') {
+        const origin = run.boss()?.z ?? tel.z;
+        const len = Math.max(1, Math.abs(origin - run.combat.wall.meleeStopZ));
+        const mid = (origin + run.combat.wall.meleeStopZ) / 2;
+        if (tel.kind === 'fan') {
+          const lanes = 5;
+          const half = 2.4;
+          for (let i = 0; i < lanes; i++) {
+            const x = tel.x - half + (2 * half * i) / (lanes - 1);
+            this.lanes.push(x, 0.07, mid, 0, 0, 0, 1, 1, len, this.c);
+          }
+        } else {
+          this.lanes.push(tel.x, 0.07, mid, 0, 0, 0, 1, 1, len, this.c);
+        }
       } else {
         const r = 1.15 + 0.15 * Math.sin(time * 8);
         this.rings.push(tel.x, 0.07, tel.z, time * 2, 0, 0, r, 1, r, this.c);

@@ -338,7 +338,7 @@ function onRunEvent(e: RunEvent): void {
       break;
     case 'bossInterrupt':
       audio.play('bossStun');
-      banner('冲锋打断！', 'good', 0.4);
+      banner('技能打断！', 'good', 0.4);
       break;
     case 'bossStun':
       audio.play('bossStun');

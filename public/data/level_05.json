@@ -292,6 +292,12 @@
           "count": 17,
           "delay": 2,
           "over": 5
+        },
+        {
+          "enemy": "twin_boss",
+          "count": 1,
+          "delay": 3,
+          "over": 0
         }
       ]
     }
