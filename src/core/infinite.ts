@@ -1,3 +1,4 @@
+import { BOSS_BODIES, BODY_TINTS, ComboDeck, MODULE_NAMES, pickBodyIndex, type BossModuleId } from './infinite/combo';
 import { Rng } from './rng';
 
 /**
@@ -7,7 +8,6 @@ import { Rng } from './rng';
 
 export const INFINITE_GRUNT_CAP = 48;
 export const INFINITE_QUEUE_LIMIT = 120;
-export const INFINITE_POWER_CAP = 12;
 export const INFINITE_ELITE_HP_SCALE = 1.15;
 export const INFINITE_BOSS_HP_SCALE = 1.25;
 export const INFINITE_WAVE_B_SCALE = 1.1;
@@ -68,10 +68,13 @@ export function identityForRound(round: number): InfiniteIdentity {
   return row;
 }
 
-/** min(1.12^(R-1), 8). Round 20 is the first round that sits on the cap. */
+/** R≤20: min(1.12^(R-1), 8). After that, 8 × 1.06^(R-20), with no hard cap. */
 export function hpMul(round: number): number {
   const r = Math.max(1, Math.floor(round));
-  return Math.min(1.12 ** (r - 1), 8);
+  if (r <= 20) {
+    return Math.min(1.12 ** (r - 1), 8);
+  }
+  return 8 * 1.06 ** (r - 20);
 }
 
 /** min(1.08^(R-1), 5). Round 22 is the first round that sits on the cap. */
@@ -80,10 +83,13 @@ export function dmgMul(round: number): number {
   return Math.min(1.08 ** (r - 1), 5);
 }
 
-/** About 80 + 25×(R-1), soft cap 280 from round 9. */
+/** R≤9: min(80+25×(R-1), 280). After that, min(280+10×(R-9), 400). */
 export function plannedGruntTotal(round: number): number {
   const r = Math.max(1, Math.floor(round));
-  return Math.min(80 + 25 * (r - 1), 280);
+  if (r <= 9) {
+    return Math.min(80 + 25 * (r - 1), 280);
+  }
+  return Math.min(280 + 10 * (r - 9), 400);
 }
 
 /** Per-wave plan before it is scaled so the round sums to `plannedGruntTotal`. Wave index is 1-based. */
@@ -144,11 +150,30 @@ export function wavePlans(round: number): number[] {
   return counts;
 }
 
+/** Infinite firepower and wall repair have no hard cap. Barrage affixes keep the campaign max. */
 export function affixCap(id: string, specMax: number, infinite: boolean): number {
-  return infinite && id === 'power' ? INFINITE_POWER_CAP : specMax;
+  if (infinite && (id === 'power' || id === 'repair')) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return specMax;
 }
 
-/** Gun-damage bonus from 火力强化 stacks. Campaign stays linear; infinite diminishes from stack 6 and 10. */
+/** 1 through layer 5, ×0.7 from 6, ×0.5 from 10, ×0.3 from 13. Never 0. */
+export function powerLayerScale(layer: number): number {
+  const n = Math.max(1, Math.floor(layer));
+  if (n >= 13) {
+    return 0.3;
+  }
+  if (n >= POWER_DIMINISH_HARD_AT) {
+    return 0.5;
+  }
+  if (n >= POWER_DIMINISH_AT) {
+    return 0.7;
+  }
+  return 1;
+}
+
+/** Gun-damage bonus from 火力强化 stacks. Campaign stays linear; infinite diminishes and does not stop. */
 export function powerDamageBonus(stacks: number, perStack: number, infinite: boolean): number {
   const n = Math.max(0, Math.floor(stacks));
   if (!infinite) {
@@ -156,11 +181,28 @@ export function powerDamageBonus(stacks: number, perStack: number, infinite: boo
   }
   let bonus = 0;
   for (let i = 1; i <= n; i++) {
-    const scale = i >= POWER_DIMINISH_HARD_AT ? 0.5 : i >= POWER_DIMINISH_AT ? 0.7 : 1;
-    bonus += perStack * scale;
+    bonus += perStack * powerLayerScale(i);
   }
   return bonus;
 }
+
+/** nth infinite wall repair, 1-based. Floor 8%. Campaign ignores this. */
+export function wallRepairRatio(n: number): number {
+  const k = Math.max(1, Math.floor(n));
+  return Math.max(0.08, 0.25 * 0.75 ** (k - 1));
+}
+
+/** Conversions 1–3 are full. Later ones compound ×0.7 and never reach 0. */
+export function overflowFactor(prior: number): number {
+  const index = Math.max(0, Math.floor(prior)) + 1;
+  if (index <= 3) {
+    return 1;
+  }
+  return 0.7 ** (index - 3);
+}
+
+export const OVERFLOW_GUN = 0.15;
+export const OVERFLOW_COOLDOWN = 0.05;
 
 export function infiniteUnlocked(levels: Readonly<Record<string, { cleared: boolean } | undefined>>): boolean {
   return levels['6']?.cleared === true;
@@ -198,6 +240,9 @@ export interface SpawnOrder {
   hp: number;
   attackScale: number;
   at?: { x: number; z: number };
+  /** Infinite boss only: the 2–3 skill modules, in phase order. */
+  modules?: readonly BossModuleId[];
+  tint?: number;
 }
 
 export interface DirectorStep {
@@ -235,6 +280,9 @@ export class InfiniteDirector {
   private jammed = false;
   private jam = false;
   private bannerPending = true;
+  private readonly deck = new ComboDeck();
+  private readonly lastBody = [-1, -1, -1, -1, -1, -1];
+  private plannedBoss: { bodyId: string; name: string; modules: BossModuleId[]; tint: number } | null = null;
 
   constructor(
     private readonly rng: Rng,
@@ -261,7 +309,7 @@ export class InfiniteDirector {
 
   get preview(): string {
     const row = identityForRound(this.round);
-    return `${row.eliteName} → ${row.bossName}`;
+    return `${row.eliteName} → ${this.bossName}`;
   }
 
   get eliteName(): string {
@@ -269,7 +317,15 @@ export class InfiniteDirector {
   }
 
   get bossName(): string {
-    return identityForRound(this.round).bossName;
+    return this.plannedBoss?.name ?? identityForRound(this.round).bossName;
+  }
+
+  get bossBodyId(): string {
+    return this.plannedBoss?.bodyId ?? '';
+  }
+
+  get bossModules(): readonly BossModuleId[] {
+    return this.plannedBoss?.modules ?? [];
   }
 
   /** 0..1 through the current round, for the HUD bar. */
@@ -328,6 +384,17 @@ export class InfiniteDirector {
   }
 
   private beginRound(): void {
+    const modules = this.deck.draw(this.rng, this.round);
+    const bodyIndex = pickBodyIndex(this.lastBody, modules);
+    this.lastBody[bodyIndex] = this.round;
+    const body = BOSS_BODIES[bodyIndex] ?? BOSS_BODIES[0];
+    const tintPair = BODY_TINTS[bodyIndex] ?? [-1, -1];
+    this.plannedBoss = {
+      bodyId: body.id,
+      name: body.name,
+      modules: [...modules],
+      tint: tintPair[this.rng.int(2)] ?? -1,
+    };
     this.plans = wavePlans(this.round);
     this.bandA = Math.floor(this.round) <= 2 ? 2 : 3;
     this.phase = 'grunts';
@@ -357,7 +424,9 @@ export class InfiniteDirector {
         }
         continue;
       }
-      const interval = INFINITE_WAVE_WINDOW / plan;
+      const waves = this.band === 'A' ? this.bandA : Math.max(0, this.plans.length - this.bandA);
+      const tide = this.round >= 4 && this.band === 'B' && this.wave + 1 >= waves;
+      const interval = tide ? Math.min(INFINITE_WAVE_WINDOW / plan, 0.125) : INFINITE_WAVE_WINDOW / plan;
       this.acc += time;
       time = 0;
       while (this.released < plan && this.acc >= interval) {
@@ -489,16 +558,30 @@ export class InfiniteDirector {
   }
 
   private bossOrder(): SpawnOrder {
-    const row = identityForRound(this.round);
-    // A little lane jitter so the same boss does not stand on x = 0 every round.
+    const plan = this.plannedBoss;
+    const id = plan?.bodyId ?? identityForRound(this.round).bossId;
     const x = this.rng.range(-1.2, 1.2);
-    return {
-      id: row.bossId,
+    const order: SpawnOrder = {
+      id,
       role: 'boss',
-      hp: this.stats.hp(row.bossId) * hpMul(this.round) * INFINITE_BOSS_HP_SCALE,
+      hp: this.stats.hp(id) * hpMul(this.round) * INFINITE_BOSS_HP_SCALE,
       attackScale: dmgMul(this.round),
       at: { x, z: -12 },
     };
+    if (plan) {
+      order.modules = plan.modules;
+      order.tint = plan.tint;
+    }
+    return order;
+  }
+
+  /** HUD line for the current boss body and its modules. */
+  moduleLabel(): string {
+    const plan = this.plannedBoss;
+    if (!plan) {
+      return '';
+    }
+    return `${plan.name} · ${plan.modules.map((id) => MODULE_NAMES[id]).join(' / ')}`;
   }
 
   private enqueue(order: SpawnOrder): void {

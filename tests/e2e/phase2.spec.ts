@@ -189,7 +189,15 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
       sawTelegraph = true;
       if (!shotTelegraph) {
         shotTelegraph = true;
+        // Freeze across the shot. At 2× a blocking screenshot can outlast the
+        // charge windup and the stun window before the poll looks again.
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = true;
+        });
         await shot(page, 'level3-telegraph.png');
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = false;
+        });
       }
     }
     if (d.bossPhase >= 1 && !shotBoss) {
@@ -202,7 +210,13 @@ test('level 3 mini-boss telegraphs, then stuns after the charge', async ({ page 
       sawStun = true;
       if (!shotStun) {
         shotStun = true;
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = true;
+        });
         await shot(page, 'level3-stun.png');
+        await page.evaluate(() => {
+          (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = false;
+        });
       }
     }
     if (d.bossRage && Math.abs(d.bgmRate - 1.08) < 0.001) {
@@ -308,7 +322,15 @@ test('level 6 chapter boss reaches a rage phase and speeds the BGM', async ({ pa
   await tapSettled(page, 'start-btn');
   const spawned = await pump(page, (d) => d.bossPhase >= 1, 180_000);
   expect(spawned.screen, 'died before the chapter boss').toBe('playing');
+  // Freeze the sim for the intro shot. At 4× a blocking screenshot otherwise finishes the boss
+  // before the next poll looks for rage. The rage assertion itself is unchanged.
+  await page.evaluate(() => {
+    (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = true;
+  });
   await shot(page, 'level6-boss.png');
+  await page.evaluate(() => {
+    (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ = false;
+  });
   const rage = await pump(page, (d) => d.bossPhase >= 2 && d.bgmRate > 1, 90_000);
   expect(rage.screen, 'died before boss rage').toBe('playing');
   expect(rage.bossRage).toBe(true);
@@ -417,7 +439,10 @@ test('infinite mode stays locked until level 6 is cleared, then starts from the 
   expect(playing.perfBatteryPercent).toBeNull();
   await expect(page.getByTestId('wave-chip')).toHaveText('第 1 轮');
   await expect(page.getByTestId('hud-level')).toContainText('腐路暴徒');
-  await expect(page.getByTestId('hud-level')).toContainText('腐路领主');
+  const modules = playing.bossModules.split(',').filter((id) => id.length > 0);
+  expect(modules.length === 2 || modules.length === 3).toBe(true);
+  expect(modules.includes('SK-CHARGE') && modules.includes('SK-DIVE')).toBe(false);
+  expect(['highway_boss', 'acid_boss', 'iron_boss', 'skyraker_boss', 'twin_boss', 'mutant_boss']).toContain(playing.bossBody);
   await tapSettled(page, 'pause-btn');
   await tapSettled(page, 'back-btn');
   await expect.poll(async () => (await debug(page)).screen).toBe('menu');

@@ -1,10 +1,10 @@
 import { AFFIX_IDS, GUN_AFFIXES, GUN_QUALITY, type AffixId, type AffixSpec, type Rarity } from './affixes';
 import type { CombatConfig, Element } from './config';
-import { affixCap, FIREPOWER_INJECT_CHANCE } from './infinite';
+import { affixCap, FIREPOWER_INJECT_CHANCE, OVERFLOW_GUN, powerLayerScale, wallRepairRatio } from './infinite';
 import type { Rng } from './rng';
 import type { SkillSpec } from './skills/types';
 
-export type CardKind = 'affix' | 'skill' | 'upgrade';
+export type CardKind = 'affix' | 'skill' | 'upgrade' | 'overflow';
 
 /** One level-up choice. Ids: `affix:<id>`, `skill:<id>`, `upgrade:<skill>:<upgrade>`. */
 export interface Card {
@@ -72,15 +72,26 @@ export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] 
       continue;
     }
     const level = build.affixLevel(id);
-    const cap = affixCap(id, spec.maxLevel, build.infinite === true);
+    const infinite = build.infinite === true;
+    const cap = affixCap(id, spec.maxLevel, infinite);
     if (level >= cap) {
+      if (infinite && Number.isFinite(cap) && (spec.requires === null || build.hasSkill(spec.requires))) {
+        out.push(overflowRow(spec.name, `affix:${id}`, spec.requires, spec.rarity, spec.requires ? (tables.skills.get(spec.requires)?.element ?? null) : null, false));
+      }
       continue;
     }
     if (spec.requires !== null && !build.hasSkill(spec.requires)) {
       continue;
     }
     const skill = spec.requires !== null ? tables.skills.get(spec.requires) : undefined;
-    const weight = id === 'repair' ? repairWeight(build.wallRatio) : spec.requires !== null ? ELEMENTAL_AFFIX_WEIGHT : RARITY_WEIGHT[spec.rarity];
+    const repair = id === 'repair' ? (infinite ? Math.max(0.35, repairWeight(build.wallRatio)) : repairWeight(build.wallRatio)) : 0;
+    const weight = id === 'repair' ? repair : spec.requires !== null ? ELEMENTAL_AFFIX_WEIGHT : RARITY_WEIGHT[spec.rarity];
+    const per = spec.params.damage_bonus ?? 0.6;
+    const blurb = infinite && id === 'power'
+      ? `枪械伤害 +${Math.round(powerLayerScale(level + 1) * per * 100)}%`
+      : infinite && id === 'repair'
+        ? `立刻恢复 ${Math.round(wallRepairRatio(level + 1) * 1000) / 10}% 防线最大血量`
+        : spec.blurb;
     out.push({
       weight,
       card: {
@@ -88,9 +99,9 @@ export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] 
         kind: 'affix',
         rarity: spec.rarity,
         title: spec.name,
-        blurb: spec.blurb,
+        blurb,
         level,
-        maxLevel: cap,
+        maxLevel: Number.isFinite(cap) ? cap : 0,
         skill: spec.requires,
         element: skill?.element ?? null,
       },
@@ -123,10 +134,30 @@ export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] 
             element: skill.element,
           },
         });
+      } else if (build.infinite === true) {
+        out.push(overflowRow(`${skill.name}·${up.name}`, `upgrade:${skill.id}:${up.id}`, skill.id, 'purple', skill.element, true));
       }
     }
   }
   return out;
+}
+
+function overflowRow(title: string, source: string, skillId: string | null, rarity: Rarity, element: Element | null, cooldown: boolean): Weighted {
+  const pct = Math.round((cooldown ? 0.05 : OVERFLOW_GUN) * 1000) / 10;
+  return {
+    weight: UPGRADE_WEIGHT,
+    card: {
+      id: `overflow:${cooldown ? 'cd' : 'gun'}:${source}`,
+      kind: 'overflow',
+      rarity,
+      title,
+      blurb: cooldown ? `冷却 −${pct}%` : `枪械伤害 +${pct}%`,
+      level: 0,
+      maxLevel: 0,
+      skill: skillId,
+      element,
+    },
+  };
 }
 
 function takeWeighted(rng: Rng, pool: Weighted[]): Card | null {

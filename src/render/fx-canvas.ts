@@ -96,6 +96,14 @@ export class DamageNumbers {
     return this.items.length;
   }
 
+  get allocated(): number {
+    return this.items.length;
+  }
+
+  get freeCount(): number {
+    return this.items.length - this.active;
+  }
+
   spawn(text: string, x: number, y: number, style: NumberStyle): void {
     let slot = this.items.find((it) => !it.active);
     if (!slot) {

@@ -547,7 +547,8 @@ function frame(now: number): void {
   }
   const scale = g.timeScale;
   const strike = HOLD === 'bolt' && !holdReleased() && g.run.bolts.some((bolt) => bolt.t >= 0.18 && bolt.t <= 0.28);
-  if (!strike) {
+  const held = (window as Window & { __ZB_HOLD__?: boolean }).__ZB_HOLD__ === true;
+  if (!strike && !held) {
     let remaining = real * SPEED;
     // Creep while a bolt is charging so a long frame cannot skip the bright strike.
     if (HOLD === 'bolt' && !holdReleased() && g.run.bolts.some((bolt) => bolt.t < 0.18)) {
@@ -622,7 +623,9 @@ function frame(now: number): void {
     });
   }
   if (g.mode === 'infinite' && g.screen !== 'menu' && g.screen !== 'result' && !g.hidden) {
-    const marks = perf.note(real, { drawCalls: view?.drawCalls ?? 0, round: run.round, grunts: livingGrunts(run) });
+    const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+    const heap = typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
+    const marks = perf.note(real, { drawCalls: view?.drawCalls ?? 0, round: run.round, grunts: livingGrunts(run), heap });
     for (const mark of marks) {
       console.info('[zombie-blaster] infinite perf', mark);
     }
@@ -698,6 +701,9 @@ exposeDebug(() => {
     roundsCompleted: run?.roundsCompleted ?? 0,
     queue: run?.queueLength ?? 0,
     grunts: run ? livingGrunts(run) : 0,
+    bossModules: run?.bossModuleList.join(',') ?? '',
+    bossBody: run?.bossBodyId ?? '',
+    perfHeap: perf.markLog.at(-1)?.heap ?? null,
     infiniteBest: g?.save.infiniteBest ?? 0,
     perfAvgFps: perf.avgFps,
     perfLowFps: perf.low1Fps,

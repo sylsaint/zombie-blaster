@@ -128,6 +128,14 @@ export class GameRenderer {
     return this.particles.pool.active;
   }
 
+  get particleCensus(): { live: number; free: number; allocated: number } {
+    return { live: this.particles.pool.active, free: this.particles.pool.freeCount, allocated: this.particles.pool.allocated };
+  }
+
+  get tracerCensus(): { live: number; free: number; allocated: number } {
+    return this.effects.tracerCensus;
+  }
+
   /** Loads the palette and every GLB. Resolves true when all real models replaced the placeholders. */
   async load(baseUrl: string): Promise<boolean> {
     try {

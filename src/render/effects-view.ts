@@ -149,6 +149,10 @@ export class EffectsView {
   private readonly rounds = new Map<number, RoundSnap>();
   private readonly roundGhosts: RoundGhost[] = [];
   private readonly moteMark = new Map<number, number>();
+  private readonly snapFree: RoundSnap[] = [];
+  private snapAllocated = 0;
+  private readonly ghostFree: RoundGhost[] = [];
+  private ghostAllocated = 0;
   private roundRun: Run | null = null;
 
   constructor(private readonly particles: ParticlePool) {
@@ -278,10 +282,8 @@ export class EffectsView {
     this.strikeDark.visible = false;
     this.strikeCyan.visible = false;
     if (run !== this.roundRun) {
+      this.releaseRoundSnaps();
       this.roundRun = run;
-      this.rounds.clear();
-      this.roundGhosts.length = 0;
-      this.moteMark.clear();
     }
     const batches = [this.bulletHeads, this.bulletTrails, this.fireShells, this.fireCores, this.icicles, this.muzzles, this.flashes, this.rings, this.discs, this.bolts, this.boltSilhouette, this.arcs, this.acid, this.acidOrbs, this.barriers, this.rocks, this.spikes, this.cars, this.molotovs, this.flames, this.tornados, this.lanes];
     for (const b of batches) {
@@ -375,6 +377,56 @@ export class EffectsView {
     }
   }
 
+  /** Live snaps plus fading ghosts. Off-pool is allocated − live − free and stays 0 when recycling works. */
+  get tracerCensus(): { live: number; free: number; allocated: number } {
+    return {
+      live: this.rounds.size + this.roundGhosts.length,
+      free: this.snapFree.length,
+      allocated: this.snapAllocated,
+    };
+  }
+
+  private acquireSnap(): RoundSnap {
+    const snap = this.snapFree.pop();
+    if (snap) {
+      return snap;
+    }
+    this.snapAllocated++;
+    return { x: 0, z: 0, vx: 0, vz: 0, shard: false, gunLevel: 0, headColor: 0, trailColor: 0 };
+  }
+
+  private releaseSnap(snap: RoundSnap): void {
+    this.snapFree.push(snap);
+  }
+
+  private acquireGhost(snap: RoundSnap, t: number): RoundGhost {
+    const ghost = this.ghostFree.pop();
+    if (ghost) {
+      ghost.snap = snap;
+      ghost.t = t;
+      return ghost;
+    }
+    this.ghostAllocated++;
+    return { snap, t };
+  }
+
+  private releaseGhost(ghost: RoundGhost): void {
+    this.releaseSnap(ghost.snap);
+    this.ghostFree.push(ghost);
+  }
+
+  private releaseRoundSnaps(): void {
+    for (const snap of this.rounds.values()) {
+      this.releaseSnap(snap);
+    }
+    this.rounds.clear();
+    for (const ghost of this.roundGhosts) {
+      this.releaseGhost(ghost);
+    }
+    this.roundGhosts.length = 0;
+    this.moteMark.clear();
+  }
+
   /** Live heads, live tracers, and 80 ms ghosts for rounds that died since the previous frame. */
   private syncRounds(run: Run, dt: number): void {
     for (const ghost of this.roundGhosts) {
@@ -388,17 +440,19 @@ export class EffectsView {
       seen.add(p.id);
       const blast = p.gun?.blast ?? false;
       const colors = bulletColors(p.element, blast);
-      const snap: RoundSnap = {
-        x: p.x,
-        z: p.z,
-        vx: p.vx,
-        vz: p.vz,
-        shard: p.kind === 'shard',
-        gunLevel: run.gunLevel,
-        headColor: colors.head,
-        trailColor: colors.trail,
-      };
-      this.rounds.set(p.id, snap);
+      let snap = this.rounds.get(p.id);
+      if (!snap) {
+        snap = this.acquireSnap();
+        this.rounds.set(p.id, snap);
+      }
+      snap.x = p.x;
+      snap.z = p.z;
+      snap.vx = p.vx;
+      snap.vz = p.vz;
+      snap.shard = p.kind === 'shard';
+      snap.gunLevel = run.gunLevel;
+      snap.headColor = colors.head;
+      snap.trailColor = colors.trail;
       this.drawRound(snap, 1, true);
       this.mote(p);
     }
@@ -406,7 +460,7 @@ export class EffectsView {
       if (seen.has(id)) {
         continue;
       }
-      this.roundGhosts.push({ snap, t: dt });
+      this.roundGhosts.push(this.acquireGhost(snap, dt));
       this.rounds.delete(id);
       this.moteMark.delete(id);
     }
@@ -414,6 +468,8 @@ export class EffectsView {
     for (const ghost of this.roundGhosts) {
       if (ghost.t < TRAIL_FADE) {
         this.roundGhosts[w++] = ghost;
+      } else {
+        this.releaseGhost(ghost);
       }
     }
     this.roundGhosts.length = w;
