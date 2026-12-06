@@ -10,6 +10,8 @@ import {
   INFINITE_BOSS_IDS,
   INFINITE_GRUNT_CAP,
   INFINITE_QUEUE_LIMIT,
+  INFINITE_WAVE_CAP,
+  INFINITE_WAVE_WINDOW,
   infiniteBlueprints,
   infiniteCoins,
   infiniteQuitCoins,
@@ -24,7 +26,8 @@ import {
 import { DRAW_CALL_BUDGET, onePercentLowFps, PerfSession, PERF_AVG_FPS_MIN, PERF_LOW_FPS_MIN } from '../../src/core/perf';
 import { MAX_DAMAGE_NUMBERS } from '../../src/render/fx-canvas';
 import { TRAUMA_CAP } from '../../src/render/shake';
-import { ONSCREEN_CAP, Run } from '../../src/core/sim';
+import { ENEMY_POOL_CAPACITY, MAX_PROJECTILES, ONSCREEN_CAP, Run } from '../../src/core/sim';
+import type { Enemy } from '../../src/core/entities';
 import { Rng } from '../../src/core/rng';
 import { applyReward, defaultSave, grantInfinite, parseSave, SAVE_VERSION } from '../../src/core/save';
 import { gameData } from '../helpers/data';
@@ -162,20 +165,23 @@ describe('infinite mode rules', () => {
     expect(dmgMul(6)).toBeLessThan(1.47 * 1.05);
   });
 
-  it('plans about 80 + 25×(R-1) grunts and caps the round at 280 from round 9', () => {
-    expect(plannedGruntTotal(1)).toBe(80);
-    expect(plannedGruntTotal(3)).toBe(130);
-    expect(plannedGruntTotal(6)).toBe(205);
-    expect(plannedGruntTotal(8)).toBe(255);
-    expect(plannedGruntTotal(9)).toBe(280);
-    expect(plannedGruntTotal(12)).toBe(310);
-    expect(plannedGruntTotal(20)).toBe(390);
-    expect(plannedGruntTotal(21)).toBe(400);
-    expect(plannedGruntTotal(30)).toBe(400);
-    for (const round of [1, 2, 3, 9, 22]) {
+  it('plans about 240 + 75×(R-1) grunts and caps the round at 1200 from round 21', () => {
+    expect(INFINITE_GRUNT_CAP).toBe(144);
+    expect(INFINITE_QUEUE_LIMIT).toBe(360);
+    expect(INFINITE_WAVE_CAP).toBe(240);
+    expect(plannedGruntTotal(1)).toBe(240);
+    expect(plannedGruntTotal(3)).toBe(390);
+    expect(plannedGruntTotal(6)).toBe(615);
+    expect(plannedGruntTotal(8)).toBe(765);
+    expect(plannedGruntTotal(9)).toBe(840);
+    expect(plannedGruntTotal(12)).toBe(930);
+    expect(plannedGruntTotal(20)).toBe(1170);
+    expect(plannedGruntTotal(21)).toBe(1200);
+    expect(plannedGruntTotal(30)).toBe(1200);
+    for (const round of [1, 2, 3, 4, 9, 21, 22]) {
       const plans = wavePlans(round);
       expect(plans.reduce((sum, n) => sum + n, 0)).toBe(plannedGruntTotal(round));
-      expect(Math.max(...plans)).toBeLessThanOrEqual(80);
+      expect(Math.max(...plans)).toBeLessThanOrEqual(INFINITE_WAVE_CAP);
       expect(plans.every((n) => n > 0)).toBe(true);
     }
   });
@@ -242,7 +248,7 @@ describe('infinite mode rules', () => {
     expect(retiredAt - bossAt).toBeLessThan(21);
   });
 
-  it('keeps at most 48 living grunts and queues the overflow', () => {
+  it('keeps at most 144 living grunts and queues the overflow past 360', () => {
     const d = director();
     const blocked = d.step(2, { grunts: INFINITE_GRUNT_CAP, elites: 0, bosses: 0 });
     expect(blocked.spawns.filter((spawn) => spawn.role === 'grunt')).toHaveLength(0);
@@ -267,7 +273,7 @@ describe('infinite mode rules', () => {
     expect(held.queueLength).toBe(1);
   });
 
-  it('the running sim never puts more than 48 grunts, 1 elite and 1 boss on the field', () => {
+  it('the running sim never puts more than 144 grunts, 1 elite and 1 boss on the field', () => {
     const run = new Run(gameData(), gameData().levels.get(1)!, { infinite: true, seed: 3 });
     for (let i = 0; i < INFINITE_GRUNT_CAP; i++) {
       run.spawnEnemy('walker', { x: (i % 9) - 4, z: -6 });
@@ -425,15 +431,27 @@ describe('infinite mode rules', () => {
       expect(elites).toBeLessThanOrEqual(1);
       expect(bosses).toBeLessThanOrEqual(1);
       expect(run.outcome).toBeNull();
-      perf.note(0.25, { drawCalls: 30, round: run.round, grunts });
+      const enemyPool = run.enemyCensus;
+      const bulletPool = run.bulletCensus;
+      expect(enemyPool.offPool).toBe(0);
+      expect(bulletPool.offPool).toBe(0);
+      expect(enemyPool.allocated).toBe(ENEMY_POOL_CAPACITY);
+      expect(bulletPool.allocated).toBe(MAX_PROJECTILES);
+      expect(enemyPool.live + enemyPool.free).toBe(enemyPool.allocated);
+      expect(bulletPool.live + bulletPool.free).toBe(bulletPool.allocated);
+      perf.note(0.25, { drawCalls: 30, round: run.round, grunts, enemyPool, bulletPool });
     }
     expect(run.roundsCompleted).toBeGreaterThanOrEqual(6);
     expect(run.round).toBeGreaterThanOrEqual(6);
     const marks = perf.markLog;
     expect(marks.map((mark) => mark.t)).toEqual([0, 120, 360, 720]);
     expect(marks[1]?.heap).toBeNull();
+    expect(marks[1]?.t).toBe(120);
+    expect(marks[1]?.enemyPool?.offPool).toBe(0);
     expect(marks[3]?.fpsFirst).toBeGreaterThan(0);
     expect(marks[3]?.fpsLast).toBeGreaterThan(0);
+    expect(marks[3]?.bulletPool?.offPool).toBe(0);
+    expect(marks[3]?.enemyPool?.allocated).toBe(ENEMY_POOL_CAPACITY);
     for (const mark of marks) {
       expect(mark.temperatureC).toBeNull();
       expect(mark.batteryPercent).toBeNull();
@@ -445,6 +463,100 @@ describe('infinite mode rules', () => {
     expect(TRAUMA_CAP).toBe(0.45);
     expect(MAX_DAMAGE_NUMBERS).toBe(30);
   }, 30_000);
+
+  it('recycles enemies and bullets from fixed pools as rounds advance', () => {
+    const run = new Run(gameData(), gameData().levels.get(1)!, { infinite: true, seed: 5 });
+    expect(run.enemyCensus).toEqual({ live: 0, free: ENEMY_POOL_CAPACITY, allocated: ENEMY_POOL_CAPACITY, offPool: 0 });
+    expect(run.bulletCensus.allocated).toBe(MAX_PROJECTILES);
+    expect(run.bulletCensus.offPool).toBe(0);
+    const seen = new Set<Enemy>();
+    const first = run.spawnEnemy('walker', { x: 0, z: -4 });
+    seen.add(first);
+    expect(run.enemyCensus.live).toBe(1);
+    expect(run.enemyCensus.offPool).toBe(0);
+    for (let i = 0; i < 24; i++) {
+      for (const e of run.enemies) {
+        if (e.state === 'alive' && e.spec.boss === 'none' && !e.spec.elite) {
+          e.hp = 0;
+        }
+      }
+      run.wallHp = run.wallMax;
+      run.advance(0.5);
+      run.events.length = 0;
+      for (const e of run.enemies) {
+        seen.add(e);
+      }
+      expect(run.enemyCensus.offPool).toBe(0);
+      expect(run.bulletCensus.offPool).toBe(0);
+      expect(run.enemyCensus.allocated).toBe(ENEMY_POOL_CAPACITY);
+      expect(run.bulletCensus.allocated).toBe(MAX_PROJECTILES);
+    }
+    expect(seen.size).toBeGreaterThan(8);
+    expect(seen.size).toBeLessThanOrEqual(ENEMY_POOL_CAPACITY);
+    expect(run.shotsFired).toBeGreaterThan(0);
+    expect(first.id).not.toBe(0);
+  });
+
+  it('from round 4 the last grunt-B wave refills toward the cap without bursting', () => {
+    const d = director(4);
+    let elites = 0;
+    let bosses = 0;
+    for (let i = 0; i < 8000 && d.round < 4; i++) {
+      const step = d.step(0.25, { grunts: 0, elites, bosses });
+      if (step.spawns.some((spawn) => spawn.role === 'elite')) {
+        elites = 1;
+      }
+      if (step.spawns.some((spawn) => spawn.role === 'boss')) {
+        bosses = 1;
+      }
+      if (step.retireElite) {
+        elites = 0;
+      }
+      if (bosses === 1) {
+        bosses = 0;
+        elites = 0;
+      }
+    }
+    expect(d.round).toBe(4);
+    const plans = wavePlans(4);
+    const targets: number[] = [];
+    let sum = 0;
+    for (const plan of plans) {
+      sum += plan;
+      targets.push(sum);
+    }
+    let gruntsOut = 0;
+    let t = 0;
+    let burst = 0;
+    const marks: number[] = [];
+    let next = 0;
+    for (let i = 0; i < 2000 && d.round === 4 && next < targets.length; i++) {
+      const step = d.step(0.05, { grunts: 0, elites: 0, bosses: 0 });
+      const n = step.spawns.filter((spawn) => spawn.role === 'grunt').length;
+      burst = Math.max(burst, n);
+      gruntsOut += n;
+      t += 0.05;
+      while (next < targets.length && gruntsOut >= (targets[next] ?? Number.POSITIVE_INFINITY)) {
+        marks.push(t);
+        next++;
+      }
+    }
+    expect(marks).toHaveLength(plans.length);
+    const durations = marks.map((time, index) => time - (marks[index - 1] ?? 0));
+    const first = durations[0] ?? 0;
+    const tide = durations[durations.length - 1] ?? 0;
+    expect(first).toBeGreaterThan(4);
+    expect(first).toBeLessThan(6);
+    expect(tide).toBeLessThan(4);
+    expect(tide).toBeLessThan(first);
+    expect(burst).toBeLessThanOrEqual(INFINITE_GRUNT_CAP);
+    expect(burst).toBeLessThan(INFINITE_GRUNT_CAP);
+    const held = director(8);
+    held.enqueueSummon('walker', { x: 0, z: -8 });
+    const blocked = held.step(0, { grunts: INFINITE_GRUNT_CAP, elites: 0, bosses: 0 });
+    expect(blocked.spawns.filter((spawn) => spawn.role === 'grunt')).toHaveLength(0);
+    expect(INFINITE_WAVE_WINDOW / INFINITE_GRUNT_CAP).toBeLessThan(0.125);
+  });
 
   it('reports average FPS and a 1% low from real frame times, with device fields left empty', () => {
     const session = new PerfSession();

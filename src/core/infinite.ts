@@ -6,8 +6,10 @@ import { Rng } from './rng';
  * Campaign level tables are not an input: callers pass already-parsed base HP.
  */
 
-export const INFINITE_GRUNT_CAP = 48;
-export const INFINITE_QUEUE_LIMIT = 120;
+/** Living grunts. Three times the ?v=70 cap of 48. Campaign keeps ONSCREEN_CAP. */
+export const INFINITE_GRUNT_CAP = 144;
+/** Drop the oldest queued plan past this. Three times the ?v=70 limit of 120. */
+export const INFINITE_QUEUE_LIMIT = 360;
 export const INFINITE_ELITE_HP_SCALE = 1.15;
 export const INFINITE_BOSS_HP_SCALE = 1.25;
 export const INFINITE_WAVE_B_SCALE = 1.1;
@@ -83,20 +85,23 @@ export function dmgMul(round: number): number {
   return Math.min(1.08 ** (r - 1), 5);
 }
 
-/** R≤9: min(80+25×(R-1), 280). After that, min(280+10×(R-9), 400). */
+/** R≤9: min(240+75×(R-1), 840). After that, min(840+30×(R-9), 1200). Three times ?v=70. */
 export function plannedGruntTotal(round: number): number {
   const r = Math.max(1, Math.floor(round));
   if (r <= 9) {
-    return Math.min(80 + 25 * (r - 1), 280);
+    return Math.min(240 + 75 * (r - 1), 840);
   }
-  return Math.min(280 + 10 * (r - 9), 400);
+  return Math.min(840 + 30 * (r - 9), 1200);
 }
+
+/** Per-wave ceiling. Three times the ?v=70 cap of 80 (infinite-mode.md §4.2). */
+export const INFINITE_WAVE_CAP = 240;
 
 /** Per-wave plan before it is scaled so the round sums to `plannedGruntTotal`. Wave index is 1-based. */
 export function planCount(round: number, waveIndex: number): number {
   const r = Math.max(1, Math.floor(round));
   const wave = Math.max(1, Math.floor(waveIndex));
-  return Math.min(Math.floor(12 + 4 * r + 2 * wave), 80);
+  return Math.min(Math.floor(36 + 12 * r + 6 * wave), INFINITE_WAVE_CAP);
 }
 
 export function gruntWaveCount(round: number): number {
@@ -104,7 +109,7 @@ export function gruntWaveCount(round: number): number {
   return each * 2;
 }
 
-/** Integer wave sizes. They follow `planCount` shape and sum to `plannedGruntTotal`, each ≤ 80. */
+/** Integer wave sizes. They follow `planCount` shape and sum to `plannedGruntTotal`, each ≤ `INFINITE_WAVE_CAP`. */
 export function wavePlans(round: number): number[] {
   const n = gruntWaveCount(round);
   const raw: number[] = [];
@@ -127,17 +132,17 @@ export function wavePlans(round: number): number[] {
       break;
     }
     const current = counts[row.index] ?? 0;
-    if (current < 80) {
+    if (current < INFINITE_WAVE_CAP) {
       counts[row.index] = current + 1;
       left--;
     }
   }
   let guard = 0;
-  while (left > 0 && guard++ < n * 80) {
+  while (left > 0 && guard++ < n * INFINITE_WAVE_CAP) {
     let placed = false;
     for (let i = 0; i < counts.length && left > 0; i++) {
       const current = counts[i] ?? 0;
-      if (current < 80) {
+      if (current < INFINITE_WAVE_CAP) {
         counts[i] = current + 1;
         left--;
         placed = true;
@@ -426,7 +431,9 @@ export class InfiniteDirector {
       }
       const waves = this.band === 'A' ? this.bandA : Math.max(0, this.plans.length - this.bandA);
       const tide = this.round >= 4 && this.band === 'B' && this.wave + 1 >= waves;
-      const interval = tide ? Math.min(INFINITE_WAVE_WINDOW / plan, 0.125) : INFINITE_WAVE_WINDOW / plan;
+      // Short corpse tide: release at least fast enough to offer a full screen inside one window.
+      const screenRate = INFINITE_WAVE_WINDOW / INFINITE_GRUNT_CAP;
+      const interval = tide ? Math.min(INFINITE_WAVE_WINDOW / plan, screenRate) : INFINITE_WAVE_WINDOW / plan;
       this.acc += time;
       time = 0;
       while (this.released < plan && this.acc >= interval) {

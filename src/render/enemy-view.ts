@@ -20,6 +20,7 @@ import { enemyPose, FLASH_BOOST } from './enemy-pose';
 import { PALETTE } from './palette';
 import {
   flyerInstanceY,
+  gruntFlashStride,
   gruntGlb,
   GRUNT_MESHES,
   highLodIds,
@@ -62,15 +63,21 @@ const TWIN_ICE = new Color(0x7ce8ff);
 const TWIN_FIRE = new Color(0xff6b35);
 const WING = new Color(0xc77dff);
 
+/**
+ * One breed can fill the infinite living cap plus corpses on a single LOD batch.
+ * Capacity is instances, not a new material, so the draw-call budget stays one batch per mesh.
+ */
+const GRUNT_BATCH = 360;
+
 const GRUNT_SHAPE: Record<GruntMesh, { h: number; r: number; color: number; capacity: number }> = {
-  walker: { h: 1.7, r: 0.34, color: 0x7fae5a, capacity: 360 },
-  runner: { h: 1.55, r: 0.28, color: 0x9b5a7a, capacity: 220 },
-  spitter: { h: 1.5, r: 0.36, color: 0x9ef01a, capacity: 120 },
-  armored: { h: 1.45, r: 0.45, color: 0xb8c8d8, capacity: 120 },
-  flyer: { h: 1.2, r: 0.3, color: 0xc77dff, capacity: 120 },
-  bomber: { h: 1.55, r: 0.36, color: 0xff4d4d, capacity: 120 },
-  ice: { h: 1.64, r: 0.34, color: 0x7ce8ff, capacity: 120 },
-  fire: { h: 1.7, r: 0.34, color: 0xff7a45, capacity: 120 },
+  walker: { h: 1.7, r: 0.34, color: 0x7fae5a, capacity: GRUNT_BATCH },
+  runner: { h: 1.55, r: 0.28, color: 0x9b5a7a, capacity: GRUNT_BATCH },
+  spitter: { h: 1.5, r: 0.36, color: 0x9ef01a, capacity: GRUNT_BATCH },
+  armored: { h: 1.45, r: 0.45, color: 0xb8c8d8, capacity: GRUNT_BATCH },
+  flyer: { h: 1.2, r: 0.3, color: 0xc77dff, capacity: GRUNT_BATCH },
+  bomber: { h: 1.55, r: 0.36, color: 0xff4d4d, capacity: GRUNT_BATCH },
+  ice: { h: 1.64, r: 0.34, color: 0x7ce8ff, capacity: GRUNT_BATCH },
+  fire: { h: 1.7, r: 0.34, color: 0xff7a45, capacity: GRUNT_BATCH },
 };
 
 function fallbackGeometry(height: number, radius: number): BufferGeometry {
@@ -181,7 +188,12 @@ export class EnemyView {
     }
   }
 
-  update(enemies: readonly Enemy[], time: number, auras = true): void {
+  update(
+    enemies: readonly Enemy[],
+    time: number,
+    auras = true,
+    lod: { infinite?: boolean; lockedId?: number } = {},
+  ): void {
     for (const g of this.grunts) {
       g.high.begin();
       g.lod1.begin();
@@ -207,8 +219,11 @@ export class EnemyView {
         }
       }
     }
-    // Infinite-mode budget: above 36 living grunts, non-focus grunts flash every other frame.
-    const dimOdd = gruntCount > 36 && Math.floor(time * 60) % 2 === 1;
+    const infinite = lod.infinite === true;
+    // Above 36 living grunts, non-focus flashes sample every other frame (?v=70, campaign included).
+    // Infinite mode samples every 3 frames once the crowd passes 108.
+    const stride = gruntFlashStride(gruntCount, infinite);
+    const dimFlash = stride > 1 && Math.floor(time * 60) % stride !== 0;
     const gruntRows: { enemy: Enemy; id: GruntMesh }[] = [];
     const legacyRows: { enemy: Enemy; model: LegacyEnemyModel }[] = [];
     for (const e of enemies) {
@@ -219,7 +234,10 @@ export class EnemyView {
         legacyRows.push({ enemy: e, model: visual.model });
       }
     }
-    const high = highLodIds(gruntRows.map((row) => ({ id: row.enemy.id, x: row.enemy.x, z: row.enemy.z })));
+    const high = highLodIds(
+      gruntRows.map((row) => ({ id: row.enemy.id, x: row.enemy.x, z: row.enemy.z })),
+      { onScreen: gruntCount, infinite, lockedId: lod.lockedId ?? -1 },
+    );
 
     for (const row of gruntRows) {
       const breed = this.grunts.find((g) => g.id === row.id);
@@ -227,7 +245,7 @@ export class EnemyView {
         continue;
       }
       const batch = high.has(row.enemy.id) ? breed.high : breed.lod1;
-      const dim = dimOdd && row.enemy.id !== focusId && row.enemy.spec.boss === 'none' && !row.enemy.spec.elite;
+      const dim = dimFlash && row.enemy.id !== focusId && row.enemy.spec.boss === 'none' && !row.enemy.spec.elite;
       this.pushEnemy(row.enemy, batch, time, auras, dim);
     }
     for (const row of legacyRows) {
@@ -235,7 +253,7 @@ export class EnemyView {
       if (!breed) {
         continue;
       }
-      const dim = dimOdd && row.enemy.id !== focusId && row.enemy.spec.boss === 'none' && !row.enemy.spec.elite;
+      const dim = dimFlash && row.enemy.id !== focusId && row.enemy.spec.boss === 'none' && !row.enemy.spec.elite;
       this.pushEnemy(row.enemy, breed.batch, time, auras, dim);
     }
 

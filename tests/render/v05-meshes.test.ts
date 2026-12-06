@@ -8,11 +8,15 @@ import {
   FLYER_BODY_WORLD_Y,
   GUN_MESH,
   GRUNT_HIGH_LOD_COUNT,
+  GRUNT_LOD_DENSE_COUNT,
+  GRUNT_LOD_DENSE_NEAR,
   GRUNT_LOD_DISTANCE,
+  GRUNT_LOD_MID_COUNT,
   GRUNT_MESHES,
   V05_MODEL_DIR,
   flyerInstanceY,
   gruntCameraDistance,
+  gruntFlashStride,
   gruntGlb,
   gruntMeshForEnemy,
   gunMeshForLevel,
@@ -139,6 +143,46 @@ describe('grunt LOD and flyer height', () => {
     expect(high.has(GRUNT_HIGH_LOD_COUNT + 1)).toBe(false);
   });
 
+  it('drops non-focus grunts only in infinite mode once the crowd passes 72 and 108', () => {
+    const near = Array.from({ length: 80 }, (_, i) => ({ id: i + 1, x: 0, z: -2 }));
+    const farLocked = { id: 999, x: 0, z: -40 };
+    const crowd = [...near, farLocked];
+    expect(gruntCameraDistance(farLocked.x, farLocked.z)).toBeGreaterThan(GRUNT_LOD_DISTANCE);
+
+    const quiet = highLodIds(crowd, { infinite: true, onScreen: GRUNT_LOD_MID_COUNT, lockedId: 999 });
+    expect(quiet.has(999)).toBe(false);
+    expect(quiet.has(1)).toBe(true);
+
+    const campaign = highLodIds(crowd, { infinite: false, onScreen: 120, lockedId: 999 });
+    expect(campaign.has(999)).toBe(false);
+    expect(campaign.has(1)).toBe(true);
+
+    const mid = highLodIds(crowd, { infinite: true, onScreen: GRUNT_LOD_MID_COUNT + 1, lockedId: 999 });
+    expect(mid.has(999)).toBe(true);
+    expect(mid.has(1)).toBe(true);
+    expect(mid.has(80)).toBe(true);
+
+    const packed = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, x: 0, z: -2 - i * 0.05 }));
+    const dense = highLodIds(packed, { infinite: true, onScreen: GRUNT_LOD_DENSE_COUNT + 1, lockedId: 120 });
+    expect(dense.size).toBe(GRUNT_LOD_DENSE_NEAR + 1);
+    expect(dense.has(1)).toBe(true);
+    expect(dense.has(GRUNT_LOD_DENSE_NEAR)).toBe(true);
+    expect(dense.has(GRUNT_LOD_DENSE_NEAR + 1)).toBe(false);
+    expect(dense.has(120)).toBe(true);
+
+    const lockedNear = highLodIds(packed, { infinite: true, onScreen: 140, lockedId: 1 });
+    expect(lockedNear.size).toBe(GRUNT_LOD_DENSE_NEAR);
+    expect(lockedNear.has(1)).toBe(true);
+    expect(lockedNear.has(GRUNT_LOD_DENSE_NEAR + 1)).toBe(false);
+
+    expect(gruntFlashStride(36, true)).toBe(1);
+    expect(gruntFlashStride(37, false)).toBe(2);
+    expect(gruntFlashStride(GRUNT_LOD_MID_COUNT, true)).toBe(2);
+    expect(gruntFlashStride(GRUNT_LOD_MID_COUNT + 1, true)).toBe(2);
+    expect(gruntFlashStride(GRUNT_LOD_DENSE_COUNT + 1, true)).toBe(3);
+    expect(gruntFlashStride(140, false)).toBe(2);
+  });
+
   it('places the flyer body at world Y 1.6 without planting the origin on the feet', () => {
     const scaleY = 0.95;
     const origin = flyerInstanceY(AIR_FEET_HOVER_Y, false, scaleY);
@@ -256,5 +300,23 @@ describe('EnemyView batches', () => {
     const flyer = view.placement('flyer:high');
     expect(flyer?.originY).toBeGreaterThan(1.5);
     expect(view.glbLoaded).toBe(false);
+  });
+
+  it('uses the low mesh for the infinite crowd past the nearest grunts and keeps the elite batch', () => {
+    const view = new EnemyView();
+    const run = emptyRun();
+    for (let i = 0; i < 120; i++) {
+      run.spawnEnemy('walker', { x: (i % 9) - 4, z: -2 - i * 0.05 });
+    }
+    run.spawnEnemy('elite', { x: 0, z: -6 });
+    const locked = run.enemies[119]?.id ?? -1;
+    view.update(run.enemies, 0, true, { infinite: true, lockedId: locked });
+    const high = view.placement('walker:high')?.count ?? 0;
+    const low = view.placement('walker:lod1')?.count ?? 0;
+    expect(high).toBeLessThanOrEqual(GRUNT_LOD_DENSE_NEAR + 1);
+    expect(high).toBeGreaterThan(0);
+    expect(low).toBeGreaterThan(60);
+    expect(high + low).toBe(120);
+    expect(view.placement('brute')?.count).toBe(1);
   });
 });

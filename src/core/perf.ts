@@ -1,3 +1,5 @@
+import type { PoolCensus } from './pool';
+
 /**
  * Frame-time hook for an infinite-mode session (AC-INF-06).
  * Temperature and battery stay null: this build does not invent device readings.
@@ -16,6 +18,10 @@ export interface PerfSample {
   round: number;
   grunts: number;
   heap?: number | null;
+  /** Enemy pool at this frame. Omitted samples keep the previous mark's census. */
+  enemyPool?: PoolCensus | null;
+  /** Bullet pool at this frame. Omitted samples keep the previous mark's census. */
+  bulletPool?: PoolCensus | null;
 }
 
 export interface PerfMark {
@@ -35,6 +41,10 @@ export interface PerfMark {
   temperatureC: null;
   /** Device QA only. The session logger never writes a battery percent. */
   batteryPercent: null;
+  /** Enemy pool census copied at the mark. Null until a sample reports one. */
+  enemyPool: PoolCensus | null;
+  /** Bullet pool census copied at the mark. Null until a sample reports one. */
+  bulletPool: PoolCensus | null;
 }
 
 /** Average FPS of the slowest 1% of frames. One frame is enough for a short sample. */
@@ -64,6 +74,8 @@ export class PerfSession {
   private round = 0;
   private grunts = 0;
   private heap: number | null = null;
+  private enemyPool: PoolCensus | null = null;
+  private bulletPool: PoolCensus | null = null;
   private readonly framesAt: { t: number; dt: number }[] = [];
   /** About 15 minutes at 120 fps. Older samples fall out of the 1% low window; marks already taken stay. */
   private readonly sampleCap = 15 * 60 * 120;
@@ -79,6 +91,8 @@ export class PerfSession {
     this.round = 0;
     this.grunts = 0;
     this.heap = null;
+    this.enemyPool = null;
+    this.bulletPool = null;
     this.framesAt.length = 0;
   }
 
@@ -106,6 +120,12 @@ export class PerfSession {
     this.grunts = sample.grunts;
     if (sample.heap !== undefined) {
       this.heap = sample.heap;
+    }
+    if (sample.enemyPool !== undefined) {
+      this.enemyPool = sample.enemyPool ? { ...sample.enemyPool } : null;
+    }
+    if (sample.bulletPool !== undefined) {
+      this.bulletPool = sample.bulletPool ? { ...sample.bulletPool } : null;
     }
     this.framesAt.push({ t: this.t, dt });
     if (this.framesAt.length > this.sampleCap) {
@@ -141,6 +161,8 @@ export class PerfSession {
       fpsLast: this.t >= 12 * 60 ? this.windowFps(6 * 60, 12 * 60) : null,
       temperatureC: null,
       batteryPercent: null,
+      enemyPool: this.enemyPool ? { ...this.enemyPool } : null,
+      bulletPool: this.bulletPool ? { ...this.bulletPool } : null,
     };
   }
 

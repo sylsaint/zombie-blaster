@@ -88,6 +88,16 @@ export interface ZbDebug {
   readonly perfTemperatureC: null;
   /** Always null. Device QA records battery percent; the build does not invent one. */
   readonly perfBatteryPercent: null;
+  /** Enemy slots in use, waiting, allocated once, and missing from both lists. */
+  readonly enemyPoolLive: number;
+  readonly enemyPoolFree: number;
+  readonly enemyPoolAllocated: number;
+  readonly enemyPoolOff: number;
+  /** Bullet slots in use, waiting, allocated once, and missing from both lists. */
+  readonly bulletPoolLive: number;
+  readonly bulletPoolFree: number;
+  readonly bulletPoolAllocated: number;
+  readonly bulletPoolOff: number;
 }
 
 declare global {
@@ -105,6 +115,8 @@ const KEYS = [
   'bossPhase', 'bossWindup', 'bossWindupKind', 'bossVulnerable', 'bossRage', 'airAlive', 'bombersAlive', 'rams', 'bolts', 'boltAge', 'zones',
   'mode', 'round', 'roundsCompleted', 'queue', 'grunts', 'infiniteBest', 'bossModules', 'bossBody',
   'perfAvgFps', 'perfLowFps', 'perfPeakDraw', 'perfHeap', 'perfTemperatureC', 'perfBatteryPercent',
+  'enemyPoolLive', 'enemyPoolFree', 'enemyPoolAllocated', 'enemyPoolOff',
+  'bulletPoolLive', 'bulletPoolFree', 'bulletPoolAllocated', 'bulletPoolOff',
 ] as const satisfies readonly (keyof ZbDebug)[];
 
 /** Publishes a frozen, getter-only view of live state on window.__ZB_DEBUG__ for automated tests. */

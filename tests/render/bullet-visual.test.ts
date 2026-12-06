@@ -332,7 +332,7 @@ describe('AC-FX-08 · rendered rounds', () => {
     expect(heads.count).toBe(1);
     expect(full * TRAIL_LENGTH_BASE).toBeCloseTo(trailSpan(28, false));
 
-    run.projectiles.length = 0;
+    run.recycleProjectiles();
     fx.update(run, muzzle, 0, 0);
     expect(heads.count).toBe(0);
     expect(trails.count).toBe(1);
@@ -357,7 +357,7 @@ describe('AC-FX-08 · rendered rounds', () => {
     run.launch({ kind: 'bullet', element: 'ice', x: 0, z: -3, vx: 0, vz: -28, range: 30, radius: 0.2, damage: 1 });
     fx.update(run, muzzle, 0, 0);
     expect(heads.count).toBe(1);
-    run.projectiles.length = 0;
+    run.recycleProjectiles();
     fx.update(run, muzzle, 0, TRAIL_FADE);
     expect(heads.count).toBe(0);
     expect(trails.count).toBe(0);
