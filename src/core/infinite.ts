@@ -1,4 +1,5 @@
 import { BOSS_BODIES, BODY_TINTS, ComboDeck, MODULE_NAMES, pickBodyIndex, type BossModuleId } from './infinite/combo';
+import { PRESSURE_START_ROUND, drawPressureSkill, type PressureSkillId } from './infinite/pressure';
 import { Rng } from './rng';
 
 /**
@@ -245,9 +246,11 @@ export interface SpawnOrder {
   hp: number;
   attackScale: number;
   at?: { x: number; z: number };
-  /** Infinite boss only: the 2–3 skill modules, in phase order. */
+  /** Infinite boss only: the 2–3 skill modules, in phase order. Pressure is not one of these. */
   modules?: readonly BossModuleId[];
   tint?: number;
+  /** Extra pressure skill from round 7. Null on rounds 1–6. Never written into `modules`. */
+  pressure?: PressureSkillId | null;
 }
 
 export interface DirectorStep {
@@ -288,6 +291,10 @@ export class InfiniteDirector {
   private readonly deck = new ComboDeck();
   private readonly lastBody = [-1, -1, -1, -1, -1, -1];
   private plannedBoss: { bodyId: string; name: string; modules: BossModuleId[]; tint: number } | null = null;
+  /** Equipped active skills, reported by the sim before each step. Forget needs at least 2. */
+  private equipped = 0;
+  private readonly pressureRecent: PressureSkillId[] = [];
+  private currentPressure: PressureSkillId | null = null;
 
   constructor(
     private readonly rng: Rng,
@@ -331,6 +338,16 @@ export class InfiniteDirector {
 
   get bossModules(): readonly BossModuleId[] {
     return this.plannedBoss?.modules ?? [];
+  }
+
+  /** Pressure skill drawn for the boss of this round, or null before that boss is ordered. */
+  get pressure(): PressureSkillId | null {
+    return this.currentPressure;
+  }
+
+  /** The sim reports how many actives are equipped so a forget draw can fall back to sap. */
+  noteEquipped(count: number): void {
+    this.equipped = Math.max(0, Math.floor(count));
   }
 
   /** 0..1 through the current round, for the HUD bar. */
@@ -400,6 +417,7 @@ export class InfiniteDirector {
       modules: [...modules],
       tint: tintPair[this.rng.int(2)] ?? -1,
     };
+    this.currentPressure = null;
     this.plans = wavePlans(this.round);
     this.bandA = Math.floor(this.round) <= 2 ? 2 : 3;
     this.phase = 'grunts';
@@ -579,6 +597,19 @@ export class InfiniteDirector {
       order.modules = plan.modules;
       order.tint = plan.tint;
     }
+    // Pressure is drawn here, beside the combat modules, and is not part of their uniqueness key.
+    let pressure: PressureSkillId | null = null;
+    if (this.round >= PRESSURE_START_ROUND) {
+      pressure = drawPressureSkill(this.round, this.rng.next(), this.pressureRecent, this.equipped);
+      if (pressure) {
+        this.pressureRecent.push(pressure);
+        if (this.pressureRecent.length > 2) {
+          this.pressureRecent.shift();
+        }
+      }
+    }
+    this.currentPressure = pressure;
+    order.pressure = pressure;
     return order;
   }
 

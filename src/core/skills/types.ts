@@ -44,6 +44,11 @@ export interface DamageOptions {
   freeze?: number;
   /** Physical gun bullet: armored fats apply their bullet resist (enemies.md). */
   bullet?: boolean;
+  /**
+   * Player damage is multiplied by the sap debt. Enemy-on-enemy blasts set this false.
+   * Omitted means player damage.
+   */
+  player?: boolean;
 }
 
 export type ProjectileInit = Partial<Projectile> & Pick<Projectile, 'kind' | 'element' | 'x' | 'z' | 'vx' | 'vz' | 'range' | 'radius' | 'damage'>;

@@ -16,11 +16,28 @@ import {
   throwCount,
   throwSummons,
 } from './bosses';
-import type { BuildView } from './cards';
+import { cardRepaysSap, type BuildView } from './cards';
 import { xpForLevelUp, type CombatConfig, type Element } from './config';
 import { enemySpec, getLevel, type GameData } from './data';
 import { affixCap, InfiniteDirector, INFINITE_RUSH, OVERFLOW_COOLDOWN, OVERFLOW_GUN, overflowFactor, powerDamageBonus, wallRepairRatio, type SpawnOrder } from './infinite';
 import { createKit, MODULE_INTERVAL, shieldNeedsStrike, unlockedCount, type BossModuleId } from './infinite/combo';
+import {
+  FORGET_FILL,
+  FORGET_FILL_OPACITY,
+  FORGET_RING_OPACITY,
+  FORGET_TINT,
+  PRESSURE_DELAY,
+  PRESSURE_WARN,
+  SAP_FILL,
+  SAP_FILL_OPACITY,
+  SAP_RING_OPACITY,
+  SAP_TINT,
+  addSap,
+  chooseForgotten,
+  repaySap,
+  rollSapPoints,
+  type PressureSkillId,
+} from './infinite/pressure';
 import type { AcidBall, Arc, Bolt, BossMark, BossProp, BossWindup, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
 import { ObjectPool, type PoolCensus } from './pool';
 import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
@@ -112,7 +129,9 @@ export type RunEvent =
   | { type: 'bossKill' }
   | { type: 'end'; outcome: Outcome }
   | { type: 'round'; round: number; elite: string; boss: string }
-  | { type: 'crowd' };
+  | { type: 'crowd' }
+  | { type: 'pressureWindup'; skill: PressureSkillId; x: number; z: number; duration: number }
+  | { type: 'pressure'; skill: PressureSkillId; text: string; sapTotal: number; roll?: number; skillId?: string };
 
 /** Armory bonuses carried into a run (progression.md §3). */
 export interface MetaBonus {
@@ -227,6 +246,15 @@ export class Run implements SkillHost, BuildView {
   private readonly director: InfiniteDirector | null;
   private overflowGun = 0;
   private readonly overflowCounts: Record<string, number> = {};
+  /** Gun-damage added by each overflow source, so a forget can give that skill's share back. */
+  private readonly overflowGunBySource: Record<string, number> = {};
+  /** Run-long weaken debt in percentage points. 0 means no debt. Not saved, not carried to the next run. */
+  sapTotal = 0;
+  /** Actives removed by forget, oldest first, until relearned. */
+  readonly forgotten: string[] = [];
+  /** Equipped ids in bar order. A null hole is the dashed empty frame left by forget. */
+  private readonly skillSlots: (string | null)[] = [];
+  private lastForgotten: string | null = null;
   /** Infinite mode: crowded grunts hurry toward the wall while a boss is up. */
   private gruntRush = false;
   /** Projectile currently integrated, so a full pool will not recycle it out from under the step. */
@@ -307,6 +335,21 @@ export class Run implements SkillHost, BuildView {
 
   get bossModuleList(): readonly string[] {
     return this.director?.bossModules ?? [];
+  }
+
+  /** Pressure skill drawn for this round's boss, or null on rounds 1–6 and in campaign. */
+  get pressureSkill(): PressureSkillId | null {
+    return this.director?.pressure ?? null;
+  }
+
+  /** BuildView: skills waiting on a relearn card. */
+  get forgottenSkills(): readonly string[] {
+    return this.forgotten;
+  }
+
+  /** Skill bar order, including empty frames after a forget. */
+  get loadout(): readonly (string | null)[] {
+    return this.skillSlots;
   }
 
   get bossBodyId(): string {
@@ -408,6 +451,9 @@ export class Run implements SkillHost, BuildView {
 
   /** Applies a picked card. Returns false for an unknown or ineligible card. */
   applyCard(cardId: string): boolean {
+    if (cardId.startsWith('relearn:')) {
+      return this.relearnSkill(cardId.slice('relearn:'.length));
+    }
     if (cardId.startsWith('overflow:')) {
       return this.applyOverflow(cardId);
     }
@@ -418,6 +464,7 @@ export class Run implements SkillHost, BuildView {
       if (!spec || this.affixLevels[id] >= affixCap(id, spec.maxLevel, this.infinite) || (spec.requires !== null && !this.hasSkill(spec.requires))) {
         return false;
       }
+      this.repayIfDamage(cardId);
       this.affixLevels[id]++;
       if (id === 'repair') {
         const ratio = this.infinite ? wallRepairRatio(this.affixLevels.repair) : affixParam(this.data.affixes, 'repair', 'heal_ratio');
@@ -431,6 +478,7 @@ export class Run implements SkillHost, BuildView {
       if (this.hasSkill(a) || !this.data.skills.has(a) || this.skills.length >= this.combat.maxActiveSkills) {
         return false;
       }
+      this.restoreForgotten(a);
       this.learn(a);
       return true;
     }
@@ -439,16 +487,101 @@ export class Run implements SkillHost, BuildView {
       if (!state || state.upgrades.has(b) || !state.spec.upgrades.some((u) => u.id === b)) {
         return false;
       }
+      this.repayIfDamage(cardId);
       state.upgrades.add(b);
       return true;
     }
     return false;
   }
 
+  /** Damage cards repay 15 points of sap, then the caller applies the card itself. */
+  private repayIfDamage(cardId: string): void {
+    if (!this.infinite || !(this.sapTotal > 0)) {
+      return;
+    }
+    const blurb = this.upgradeBlurb(cardId);
+    if (!cardRepaysSap(cardId, blurb)) {
+      return;
+    }
+    this.sapTotal = repaySap(this.sapTotal);
+  }
+
+  private upgradeBlurb(cardId: string): string {
+    if (!cardId.startsWith('upgrade:')) {
+      return '';
+    }
+    const [, skillId, upId] = cardId.split(':');
+    const spec = skillId ? this.data.skills.get(skillId) : undefined;
+    return spec?.upgrades.find((up) => up.id === upId)?.blurb ?? '';
+  }
+
   private learn(id: string): void {
     const spec = this.data.skills.get(id);
-    if (spec) {
-      this.skills.push({ spec, upgrades: new Set(), cooldownT: 0.5, casts: 0, cooldownScale: 1 });
+    if (!spec) {
+      return;
+    }
+    this.skills.push({ spec, upgrades: new Set(), cooldownT: 0.5, casts: 0, cooldownScale: 1 });
+    const hole = this.skillSlots.indexOf(null);
+    if (hole >= 0) {
+      this.skillSlots[hole] = id;
+    } else {
+      this.skillSlots.push(id);
+    }
+  }
+
+  /** Relearn card: level-1 base, prior upgrades and that skill's overflow conversions stay cleared. */
+  private relearnSkill(id: string): boolean {
+    if (!id || this.hasSkill(id) || !this.data.skills.has(id) || this.skills.length >= this.combat.maxActiveSkills) {
+      return false;
+    }
+    if (!this.forgotten.includes(id)) {
+      return false;
+    }
+    this.restoreForgotten(id);
+    this.learn(id);
+    return true;
+  }
+
+  private restoreForgotten(id: string): void {
+    const index = this.forgotten.indexOf(id);
+    if (index < 0) {
+      return;
+    }
+    this.clearSkillOverflow(id);
+    this.forgotten.splice(index, 1);
+  }
+
+  private forgetSkill(id: string): boolean {
+    const index = this.skills.findIndex((s) => s.spec.id === id);
+    if (index < 0) {
+      return false;
+    }
+    this.skills.splice(index, 1);
+    const slot = this.skillSlots.indexOf(id);
+    if (slot >= 0) {
+      this.skillSlots[slot] = null;
+    }
+    this.clearSkillOverflow(id);
+    if (!this.forgotten.includes(id)) {
+      this.forgotten.push(id);
+    }
+    this.lastForgotten = id;
+    return true;
+  }
+
+  /** Drops gun-damage overflow that came from this skill. Cooldown scale lived on the removed state. */
+  private clearSkillOverflow(skillId: string): void {
+    const prefix = `upgrade:${skillId}:`;
+    for (const source of Object.keys(this.overflowCounts)) {
+      if (!source.startsWith(prefix)) {
+        continue;
+      }
+      this.overflowGun -= this.overflowGunBySource[source] ?? 0;
+      delete this.overflowGunBySource[source];
+      delete this.overflowCounts[source];
+    }
+    if (this.overflowGun < 1e-9) {
+      this.overflowGun = 0;
     }
   }
 
@@ -573,6 +706,7 @@ export class Run implements SkillHost, BuildView {
     e.attackScale = attackScale;
     e.kit = null;
     e.tintHex = -1;
+    e.pressure = null;
     this.enemies.push(e);
     if (spec.boss !== 'none') {
       this.events.push({ type: 'bossSpawn', id: spec.id, name: spec.name });
@@ -772,6 +906,7 @@ export class Run implements SkillHost, BuildView {
   private releaseEnemy(e: Enemy): void {
     e.windup = null;
     e.kit = null;
+    e.pressure = null;
     e.state = 'dying';
     e.hp = 0;
     this.enemyPool.release(e);
@@ -1067,6 +1202,9 @@ export class Run implements SkillHost, BuildView {
     if (opts.knockback && (crit || mult > 1)) {
       opts.knockback = Math.max(opts.knockback, 0.55);
     }
+    if (this.sapTotal > 0 && opts.player !== false) {
+      dealt *= 1 - this.sapTotal;
+    }
     e.hp -= dealt;
     e.flashT = HIT_FLASH_TIME;
     e.squashT = SQUASH_TIME;
@@ -1203,6 +1341,9 @@ export class Run implements SkillHost, BuildView {
   // ---- Enemies, wall and progression ----
 
   private kill(e: Enemy, roulette = true): void {
+    if (e.pressure) {
+      this.clearPressure(e);
+    }
     e.state = 'dying';
     e.deathT = 0;
     e.hp = 0;
@@ -1219,7 +1360,7 @@ export class Run implements SkillHost, BuildView {
     }
     const bomb = e.spec.bomb;
     if (bomb && e.z < -bomb.minDistance) {
-      this.explode(e.x, e.z, bomb.radius, bomb.damage * e.attackScale, 'fire', { big: true, knockback: 1.2 });
+      this.explode(e.x, e.z, bomb.radius, bomb.damage * e.attackScale, 'fire', { big: true, knockback: 1.2, player: false });
     }
     if (e.spec.boss !== 'none') {
       this.events.push({ type: 'bossKill' });
@@ -1485,7 +1626,9 @@ export class Run implements SkillHost, BuildView {
     ageOut(this.telegraphs, dt, 1e9);
     let tw = 0;
     for (const tel of this.telegraphs) {
-      if (tel.t < tel.duration && this.enemies.some((e) => e.id === tel.owner && e.windup)) {
+      const owner = this.enemies.find((e) => e.id === tel.owner);
+      const live = tel.pressure === true ? owner?.pressure?.phase === 'telegraph' : Boolean(owner?.windup);
+      if (tel.t < tel.duration && live) {
         this.telegraphs[tw++] = tel;
       }
     }
@@ -1610,6 +1753,10 @@ export class Run implements SkillHost, BuildView {
       e.vulnerableT = Math.max(0, e.vulnerableT - dt);
     }
     this.advanceBossPhase(e);
+    this.stepPressure(e, dt);
+    if (e.state !== 'alive') {
+      return;
+    }
     if (e.dashing) {
       this.dashBoss(e, dt);
       return;
@@ -1976,10 +2123,12 @@ export class Run implements SkillHost, BuildView {
     }
   }
 
-  private dropTelegraphs(owner: number): void {
+  /** `pressure` drops only the pressure circle. Combat resolves leave that circle up. */
+  private dropTelegraphs(owner: number, pressure = false): void {
     let w = 0;
     for (const tel of this.telegraphs) {
-      if (tel.owner !== owner) {
+      const match = tel.owner === owner && (tel.pressure === true) === pressure;
+      if (!match) {
         this.telegraphs[w++] = tel;
       }
     }
@@ -2098,6 +2247,7 @@ export class Run implements SkillHost, BuildView {
     if (!director) {
       return;
     }
+    director.noteEquipped(this.skills.length);
     const step = director.step(dt, this.census());
     this.gruntRush = step.rush;
     if (step.retireElite) {
@@ -2125,6 +2275,9 @@ export class Run implements SkillHost, BuildView {
         e.tintHex = order.tint;
       }
     }
+    if (order.role === 'boss' && order.pressure) {
+      e.pressure = { id: order.pressure, phase: 'wait', t: 0 };
+    }
   }
 
   private applyOverflow(cardId: string): boolean {
@@ -2142,9 +2295,13 @@ export class Run implements SkillHost, BuildView {
       if (!state) {
         return false;
       }
+      this.repayIfDamage(cardId);
       state.cooldownScale *= 1 - OVERFLOW_COOLDOWN * factor;
     } else {
-      this.overflowGun += OVERFLOW_GUN * factor;
+      this.repayIfDamage(cardId);
+      const added = OVERFLOW_GUN * factor;
+      this.overflowGun += added;
+      this.overflowGunBySource[source] = (this.overflowGunBySource[source] ?? 0) + added;
     }
     this.overflowCounts[source] = prior + 1;
     return true;
@@ -2311,6 +2468,119 @@ export class Run implements SkillHost, BuildView {
     }
   }
 
+  /**
+   * Pressure runs beside combat modules. Freeze and car stun do not pause or cancel it.
+   * Killing the boss before the telegraph ends drops the cast without applying it.
+   */
+  private stepPressure(e: Enemy, dt: number): void {
+    const pressure = e.pressure;
+    if (!pressure) {
+      return;
+    }
+    if (e.state !== 'alive' || e.hp <= 0) {
+      this.clearPressure(e);
+      return;
+    }
+    if (pressure.phase === 'wait') {
+      if (!this.bossStationed(e)) {
+        return;
+      }
+      pressure.phase = 'delay';
+      pressure.t = 0;
+    }
+    pressure.t += dt;
+    if (pressure.phase === 'delay') {
+      if (pressure.t < PRESSURE_DELAY) {
+        return;
+      }
+      const extra = pressure.t - PRESSURE_DELAY;
+      this.beginPressureTelegraph(e, extra);
+      if (e.pressure && e.pressure.t >= PRESSURE_WARN) {
+        this.resolvePressure(e);
+      }
+      return;
+    }
+    if (pressure.phase === 'telegraph' && pressure.t >= PRESSURE_WARN) {
+      this.resolvePressure(e);
+    }
+  }
+
+  private bossStationed(e: Enemy): boolean {
+    const hold = e.kit ? this.kitHoldZ(e) : bossHoldZ(e.spec.boss, Math.max(1, e.bossPhase));
+    return e.z >= hold - 0.3;
+  }
+
+  private beginPressureTelegraph(e: Enemy, elapsed: number): void {
+    const pressure = e.pressure;
+    if (!pressure) {
+      return;
+    }
+    pressure.phase = 'telegraph';
+    pressure.t = elapsed;
+    const sap = pressure.id === 'SK-SAP';
+    this.telegraphs.push({
+      id: this.nextId++,
+      owner: e.id,
+      kind: 'circle',
+      x: e.x,
+      z: e.z,
+      t: 0,
+      duration: PRESSURE_WARN,
+      pressure: true,
+      tint: sap ? SAP_TINT : FORGET_TINT,
+      fill: sap ? SAP_FILL : FORGET_FILL,
+      ringOpacity: sap ? SAP_RING_OPACITY : FORGET_RING_OPACITY,
+      fillOpacity: sap ? SAP_FILL_OPACITY : FORGET_FILL_OPACITY,
+    });
+    this.events.push({ type: 'pressureWindup', skill: pressure.id, x: e.x, z: e.z, duration: PRESSURE_WARN });
+  }
+
+  private resolvePressure(e: Enemy): void {
+    const id = e.pressure?.id;
+    if (!id || e.state !== 'alive' || e.hp <= 0) {
+      this.clearPressure(e);
+      return;
+    }
+    this.clearPressure(e);
+    if (id === 'SK-FORGET') {
+      this.castForget();
+      return;
+    }
+    this.castSap();
+  }
+
+  private clearPressure(e: Enemy): void {
+    e.pressure = null;
+    this.dropTelegraphs(e.id, true);
+  }
+
+  private castSap(): void {
+    const roll = rollSapPoints(this.rng.next());
+    const next = addSap(this.sapTotal, roll);
+    this.sapTotal = next.total;
+    const pct = Math.round(roll * 100);
+    this.events.push({
+      type: 'pressure',
+      skill: 'SK-SAP',
+      text: next.increased ? `削弱 ${pct}%` : '削弱已满',
+      sapTotal: this.sapTotal,
+      roll,
+    });
+  }
+
+  private castForget(): void {
+    const equipped = this.skills.map((s) => s.spec.id);
+    const blocked = this.lastForgotten !== null && this.forgotten.includes(this.lastForgotten) ? this.lastForgotten : null;
+    const id = chooseForgotten(equipped, this.rng.next(), blocked);
+    if (!id) {
+      this.castSap();
+      return;
+    }
+    const name = this.data.skills.get(id)?.name ?? id;
+    this.forgetSkill(id);
+    this.events.push({ type: 'pressure', skill: 'SK-FORGET', text: `遗忘：${name}`, sapTotal: this.sapTotal, skillId: id });
+  }
+
   /** Full kill XP, no elite roulette. Used when an elite would soft-lock a boss round. */
   private retireElite(): void {
     const elite = this.enemies.find((e) => e.state === 'alive' && e.spec.elite && e.spec.boss === 'none');
@@ -2355,6 +2625,7 @@ function blankEnemy(spec: Enemy['spec']): Enemy {
     attackScale: 1,
     kit: null,
     tintHex: -1,
+    pressure: null,
   };
 }
 

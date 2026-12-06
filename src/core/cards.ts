@@ -1,6 +1,7 @@
 import { AFFIX_IDS, GUN_AFFIXES, GUN_QUALITY, type AffixId, type AffixSpec, type Rarity } from './affixes';
 import type { CombatConfig, Element } from './config';
 import { affixCap, FIREPOWER_INJECT_CHANCE, OVERFLOW_GUN, powerLayerScale, wallRepairRatio } from './infinite';
+import { RELEARN_CHANCE, SAP_INJECT_CHANCE } from './infinite/pressure';
 import type { Rng } from './rng';
 import type { SkillSpec } from './skills/types';
 
@@ -31,6 +32,10 @@ export interface BuildView {
   readonly wallRatio: number;
   /** Infinite mode raises the 火力强化 cap and may inject a firepower card. */
   readonly infinite?: boolean;
+  /** Run-long weaken debt. Above 0, the firepower inject weight is 30% and still not forced. */
+  readonly sapTotal?: number;
+  /** Equipped actives removed by SK-FORGET and not yet relearned. */
+  readonly forgotten?: readonly string[];
 }
 
 export interface CardTables {
@@ -108,9 +113,11 @@ export function eligibleCards(tables: CardTables, build: BuildView): Weighted[] 
     });
   }
   const canLearn = build.skillCount < tables.combat.maxActiveSkills;
+  const forgotten = new Set(build.forgotten ?? []);
   for (const skill of tables.skills.values()) {
     if (!build.hasSkill(skill.id)) {
-      if (canLearn) {
+      // A forgotten skill returns only as the weighted relearn card, not as a fresh learn.
+      if (canLearn && !forgotten.has(skill.id)) {
         out.push({
           weight: NEW_SKILL_WEIGHT,
           card: { id: `skill:${skill.id}`, kind: 'skill', rarity: 'gold', title: skill.name, blurb: skill.blurb, level: 0, maxLevel: 1, skill: skill.id, element: skill.element },
@@ -189,12 +196,33 @@ export function isFirepowerCard(card: Card): boolean {
 }
 
 /**
- * Infinite-mode pity (infinite-mode.md §5). A roll under 15% swaps one non-skill card for
- * 火力强化 or 连发/齐射 when the offer did not already contain one and that card is still under its cap.
- * Returns the same cards when the roll misses, the offer already has firepower, or nothing is legal.
+ * Damage cards repay sap before their own effect (infinite-boss-pressure.md §4.2).
+ * Firepower tiers, overflow gun damage, and skill upgrades whose text raises that skill's damage.
+ * Cooldown, projectile count, pierce, vehicles, repair, and control/AoE-only text do not.
  */
-export function injectFirepower(roll: number, picked: readonly Card[], choice: Card | null): Card[] {
-  if (!(roll < FIREPOWER_INJECT_CHANCE) || choice === null || picked.length === 0 || picked.some(isFirepowerCard)) {
+export function cardRepaysSap(cardId: string, blurb = ''): boolean {
+  if (cardId === 'affix:power' || cardId.startsWith('overflow:gun:')) {
+    return true;
+  }
+  return cardId.startsWith('upgrade:') && /伤害|枪伤/.test(blurb);
+}
+
+export function isDamageCard(card: Card): boolean {
+  return cardRepaysSap(card.id, card.blurb);
+}
+
+/**
+ * Infinite-mode pity (infinite-mode.md §5). A roll under `chance` swaps one non-skill card for
+ * 火力强化 or 连发/齐射 when the offer did not already contain one and that card is still legal.
+ * `chance` is 15%, or 30% while sap debt is unpaid. A miss stays a miss; nothing counts failures.
+ * Returns the same cards when the roll misses, the offer already has a firepower card, or nothing is legal.
+ * While the raised weight is in use, an offer that already rolled a damage card is left alone.
+ */
+export function injectFirepower(roll: number, picked: readonly Card[], choice: Card | null, chance = FIREPOWER_INJECT_CHANCE): Card[] {
+  if (!(roll < chance) || choice === null || picked.length === 0 || picked.some(isFirepowerCard)) {
+    return [...picked];
+  }
+  if (chance > FIREPOWER_INJECT_CHANCE && picked.some(isDamageCard)) {
     return [...picked];
   }
   const next = [...picked];
@@ -206,6 +234,31 @@ export function injectFirepower(roll: number, picked: readonly Card[], choice: C
     }
   }
   next[idx] = choice;
+  return next;
+}
+
+/**
+ * 40% chance to put one relearn card into an existing slot. A miss leaves the offer unchanged.
+ * `avoid` slots (a just-injected firepower card, or the first offer's guaranteed cards) are kept
+ * when another slot is free, so the two weights can land together without reserving seats up front.
+ */
+export function offerRelearn(roll: number, picked: readonly Card[], card: Card | null, avoid: readonly string[] = []): Card[] {
+  if (!(roll < RELEARN_CHANCE) || card === null || picked.length === 0 || picked.some((row) => row.id === card.id)) {
+    return [...picked];
+  }
+  const next = [...picked];
+  const open: number[] = [];
+  for (let i = 0; i < next.length; i++) {
+    const id = next[i]?.id ?? '';
+    if (!avoid.includes(id)) {
+      open.push(i);
+    }
+  }
+  if (open.length === 0) {
+    return next;
+  }
+  const index = open[Math.min(open.length - 1, Math.max(0, Math.floor(roll * open.length / RELEARN_CHANCE)))] ?? open[0] ?? 0;
+  next[index] = card;
   return next;
 }
 
@@ -311,12 +364,51 @@ export function drawOffer(rng: Rng, tables: CardTables, build: BuildView, first:
     }
     picked.push(card);
   }
-  if (build.infinite === true && !picked.some(isFirepowerCard)) {
+  let injectedId: string | null = null;
+  const sapDebt = (build.sapTotal ?? 0) > 0;
+  if (build.infinite === true && !picked.some(isFirepowerCard) && !(sapDebt && picked.some(isDamageCard))) {
     const options = all.filter((row) => isFirepowerCard(row.card));
     const choice = options.length > 0 ? (options[rng.int(options.length)]?.card ?? null) : null;
-    const injected = injectFirepower(rng.next(), picked, choice);
+    const before = picked.map((card) => card.id).join('|');
+    const injected = injectFirepower(rng.next(), picked, choice, sapDebt ? SAP_INJECT_CHANCE : FIREPOWER_INJECT_CHANCE);
     picked.length = 0;
     picked.push(...injected);
+    const after = picked.map((card) => card.id).join('|');
+    if (choice && after !== before) {
+      injectedId = choice.id;
+    }
+  }
+  const forgotten = build.infinite === true ? (build.forgotten ?? []) : [];
+  if (forgotten.length > 0 && picked.length > 0) {
+    const skillId = forgotten[rng.int(forgotten.length)] ?? forgotten[0];
+    const spec = skillId ? tables.skills.get(skillId) : undefined;
+    if (spec && skillId) {
+      const avoid: string[] = [];
+      if (injectedId) {
+        avoid.push(injectedId);
+      }
+      if (first) {
+        for (const card of picked) {
+          if (isQualityCard(card) || card.kind === 'skill') {
+            avoid.push(card.id);
+          }
+        }
+      }
+      const relearn: Card = {
+        id: `relearn:${skillId}`,
+        kind: 'skill',
+        rarity: 'gold',
+        title: `重学：${spec.name}`,
+        blurb: '取回 1 级基础形态，进阶与溢出转化已清零',
+        level: 0,
+        maxLevel: 1,
+        skill: skillId,
+        element: spec.element,
+      };
+      const next = offerRelearn(rng.next(), picked, relearn, avoid);
+      picked.length = 0;
+      picked.push(...next);
+    }
   }
   // Shuffle so the guaranteed card is not always on the left.
   for (let i = picked.length - 1; i > 0; i--) {
