@@ -1,6 +1,7 @@
 import type { Element } from './config';
 import type { EnemySpec } from './enemies';
 import type { BossKit } from './infinite/combo';
+import type { PressureSkillId } from './infinite/pressure';
 
 export type EnemyState = 'alive' | 'dying';
 
@@ -57,6 +58,19 @@ export interface Enemy {
   kit: BossKit | null;
   /** Optional body tint. -1 keeps `spec.tint`. */
   tintHex: number;
+  /**
+   * Infinite pressure channel (sap / forget). Separate from `windup` so freeze,
+   * car stun, and the combat-module mutex cannot rewrite or cancel it.
+   */
+  pressure: PressureChannel | null;
+}
+
+export interface PressureChannel {
+  id: PressureSkillId;
+  /** `wait` until the boss is on station, then `delay`, then `telegraph`. */
+  phase: 'wait' | 'delay' | 'telegraph';
+  /** Seconds in the current phase. */
+  t: number;
 }
 
 export type BossWindupKind = 'barrier' | 'rock' | 'charge' | 'rain' | 'acid' | 'slam' | 'dive' | 'drop' | 'ice' | 'flame';
@@ -190,6 +204,14 @@ export interface Telegraph {
   z: number;
   t: number;
   duration: number;
+  /** Pressure telegraph. Combat cancels leave these in place. */
+  pressure?: boolean;
+  /** Ring colour. Omitted combat telegraphs stay on the default red. */
+  tint?: number;
+  fill?: number;
+  /** Multiplied into the shared ring / disc materials. Combat telegraphs omit these. */
+  ringOpacity?: number;
+  fillOpacity?: number;
 }
 
 export interface Explosion {

@@ -37,6 +37,8 @@ export interface SkillSlot {
   cooldown: number;
   upgrades: number;
   maxUpgrades: number;
+  /** Dashed hole left by SK-FORGET. No name and no icon. */
+  empty?: boolean;
 }
 
 export interface HudView {
@@ -56,6 +58,8 @@ export interface HudView {
   round: number;
   /** This round's boss name. Campaign ignores it. */
   preview: string;
+  /** Sap debt in percentage points. 0 hides the chip. */
+  sapTotal?: number;
 }
 
 export type FloatKind = 'good' | 'bad' | 'info';
@@ -63,6 +67,14 @@ export type FloatKind = 'good' | 'bad' | 'info';
 const TRACK_NAMES: Record<ArmoryTrackId, string> = { gun: '枪械', wall: '城墙', crit: '暴击' };
 const ELEMENT_NAMES: Record<Element, string> = { physical: '物理', fire: '火', ice: '冰', electric: '电' };
 const SKILL_SHORT: Record<string, string> = { thermobaric: '温压', dry_ice: '干冰', emp: '电磁', armored_car: '装甲', fuel_bomb: '燃油', tornado: '旋风' };
+const SKILL_SHARD: Record<string, string> = {
+  thermobaric: '#e2552a',
+  dry_ice: '#2a9fd0',
+  emp: '#7b61ff',
+  armored_car: '#c4b08a',
+  fuel_bomb: '#e76f51',
+  tornado: '#8ecae6',
+};
 const MAX_FLOATERS = 8;
 
 function byTestId<T extends HTMLElement>(root: ParentNode, id: string): T {
@@ -335,6 +347,64 @@ export class Overlay {
     }
     this.setCritical(state === 'critical' && view.wallHp > 0);
     this.setSkills(view.skills);
+    this.setSap(view.sapTotal ?? 0);
+  }
+
+  /** “攻击削弱 N%” under the top bar. Hidden, after a short fade, once the debt is 0. */
+  private setSap(total: number): void {
+    const chip = this.get('sap-chip');
+    this.drawSapArrow();
+    if (total > 0.001) {
+      chip.hidden = false;
+      chip.classList.remove('is-hiding');
+      this.text('sap-chip-text', `攻击削弱 ${Math.round(total * 100)}%`);
+      return;
+    }
+    if (chip.hidden || chip.classList.contains('is-hiding')) {
+      return;
+    }
+    chip.classList.add('is-hiding');
+    chip.addEventListener(
+      'animationend',
+      () => {
+        chip.hidden = true;
+        chip.classList.remove('is-hiding');
+      },
+      { once: true },
+    );
+  }
+
+  private sapArrowDrawn = false;
+
+  /** 18 px downward chevron, drawn once. No extra texture. */
+  private drawSapArrow(): void {
+    if (this.sapArrowDrawn) {
+      return;
+    }
+    const canvas = this.get('sap-chip').querySelector('canvas');
+    if (!(canvas instanceof HTMLCanvasElement)) {
+      return;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return;
+    }
+    const dpr = 2;
+    canvas.width = 18 * dpr;
+    canvas.height = 18 * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.strokeStyle = '#F4A261';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(9, 3);
+    ctx.lineTo(9, 13);
+    ctx.moveTo(4, 9);
+    ctx.lineTo(9, 14);
+    ctx.lineTo(14, 9);
+    ctx.stroke();
+    this.sapArrowDrawn = true;
   }
 
   private pop(id: string): void {
@@ -344,14 +414,30 @@ export class Overlay {
     node.classList.add('is-new');
   }
 
+  private slotIds: string[] = [];
+
   private setSkills(skills: readonly SkillSlot[]): void {
-    const key = skills.map((s) => `${s.id}:${s.upgrades}`).join('|');
+    const key = skills.map((s) => (s.empty ? 'empty' : `${s.id}:${s.upgrades}`)).join('|');
     const bar = this.get('skill-bar');
     if (key !== this.skillKey) {
+      const prev = this.slotIds;
+      const next = skills.map((s) => (s.empty ? '' : s.id));
       this.skillKey = key;
-      this.skillEls = skills.map((s) => {
+      this.slotIds = next;
+      this.skillEls = skills.map((s, i) => {
+        if (s.empty) {
+          const root = el('div', 'skill skill--empty');
+          root.dataset.empty = '1';
+          if (prev[i]) {
+            this.shatterSlot(root, prev[i] ?? '');
+          }
+          return { root, cd: el('div', 'skill__cd') };
+        }
         const root = el('div', `skill skill--${s.element}`);
         root.dataset.skill = s.id;
+        if (prev[i] === '' && s.id) {
+          root.classList.add('is-relearn');
+        }
         const cd = el('div', 'skill__cd');
         root.append(cd, el('span', 'skill__name', SKILL_SHORT[s.id] ?? s.name), el('span', 'skill__pips', '◆'.repeat(s.upgrades) + '◇'.repeat(Math.max(0, s.maxUpgrades - s.upgrades))));
         return { root, cd };
@@ -360,10 +446,24 @@ export class Overlay {
     }
     skills.forEach((s, i) => {
       const slot = this.skillEls[i];
-      if (slot) {
+      if (slot && !s.empty) {
         slot.cd.style.height = `${Math.round(Math.min(Math.max(s.cooldown, 0), 1) * 100)}%`;
       }
     });
+  }
+
+  /** Six shards fly out over 280 ms. The dashed frame is the slot itself. */
+  private shatterSlot(root: HTMLElement, skillId: string): void {
+    root.classList.add('is-shatter');
+    const color = SKILL_SHARD[skillId] ?? '#7B61FF';
+    for (let i = 0; i < 6; i++) {
+      const shard = el('span', 'skill__shard');
+      const angle = (Math.PI * 2 * i) / 6;
+      shard.style.setProperty('--dx', `${Math.cos(angle) * 22}px`);
+      shard.style.setProperty('--dy', `${Math.sin(angle) * 22}px`);
+      shard.style.background = color;
+      root.append(shard);
+    }
   }
 
   castSkill(id: string): void {
@@ -382,8 +482,10 @@ export class Overlay {
       }
     }
     this.skillKey = '';
+    this.slotIds = [];
     this.get('skill-bar').replaceChildren();
     this.get('wall-bar').dataset.state = 'intact';
+    this.get('sap-chip').hidden = true;
   }
 
   /** Elite health bar; `null` hides it. */
@@ -483,6 +585,22 @@ export class Overlay {
     }
     this.get('result-rewards').replaceChildren(...rows.map((text) => el('li', '', text)));
     this.get('next-btn').hidden = result.nextLevel === null;
+  }
+
+  /**
+   * One sap/forget line at a time. 100 ms fade, 1 s hold, 100 ms fade — 1.2 s total.
+   * A newer line replaces the one still on screen.
+   */
+  pressureBanner(text: string, x: number, y: number): void {
+    const layer = this.get('floaters');
+    for (const node of layer.querySelectorAll('.floater--pressure')) {
+      node.remove();
+    }
+    const banner = el('span', 'floater floater--pressure', text);
+    banner.style.left = `${x}px`;
+    banner.style.top = `${y}px`;
+    banner.addEventListener('animationend', () => banner.remove(), { once: true });
+    layer.append(banner);
   }
 
   /** Big floating text near a screen point (wave banners, shockwave, repair). */
