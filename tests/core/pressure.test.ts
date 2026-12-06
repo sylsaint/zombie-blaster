@@ -384,8 +384,9 @@ describe('AC-INF-14 forget and relearn', () => {
     expect(run.forgotten).toHaveLength(1);
     const gone = run.forgotten[0] ?? '';
     expect(run.hasSkill(gone)).toBe(false);
-    expect(run.loadout.includes(gone)).toBe(false);
-    expect(run.loadout.includes(null)).toBe(true);
+    expect(run.loadout.includes(gone)).toBe(true);
+    expect(run.loadout.includes(null)).toBe(false);
+    expect(run.skillCount).toBe(3);
     expect(run.affixLevels.power).toBe(1);
     expect(run.affixLevels.burst).toBe(1);
     first.hp = 0;
@@ -395,6 +396,69 @@ describe('AC-INF-14 forget and relearn', () => {
     expect(run.forgotten).toHaveLength(2);
     expect(run.forgotten[1]).not.toBe(gone);
     expect(run.skills).toHaveLength(1);
+    expect(run.skillCount).toBe(3);
+    expect(run.loadout.includes(gone)).toBe(true);
+  });
+
+  it('reserves a full-bar forget slot so a new skill cannot take it, and relearn restores level 1', () => {
+    const run = noCrit(20);
+    for (const id of ['thermobaric', 'dry_ice', 'emp', 'armored_car']) {
+      expect(run.applyCard(`skill:${id}`)).toBe(true);
+    }
+    expect(run.applyCard('upgrade:thermobaric:blast')).toBe(true);
+    expect(run.applyCard('skill:fuel_bomb')).toBe(false);
+    expect(run.skillCount).toBe(4);
+
+    arm(run, 'SK-FORGET');
+    run.advance(PRESSURE_DELAY + PRESSURE_WARN + 0.05);
+    expect(run.skills).toHaveLength(3);
+    expect(run.forgotten).toHaveLength(1);
+    const gone = run.forgotten[0] ?? '';
+    const slot = run.loadout.indexOf(gone);
+    expect(slot).toBeGreaterThanOrEqual(0);
+    expect(run.hasSkill(gone)).toBe(false);
+    expect(run.skillCount).toBe(4);
+
+    const offered = eligibleCards(data, run).map((row) => row.card.id);
+    expect(offered.some((id) => id.startsWith('skill:'))).toBe(false);
+    expect(offered.some((id) => id === `relearn:${gone}`)).toBe(false);
+    expect(run.applyCard('skill:fuel_bomb')).toBe(false);
+    expect(run.applyCard('skill:tornado')).toBe(false);
+    expect(run.loadout[slot]).toBe(gone);
+    expect(run.skills).toHaveLength(3);
+
+    expect(run.applyCard(`relearn:${gone}`)).toBe(true);
+    expect(run.hasSkill(gone)).toBe(true);
+    expect(run.hasUpgrade(gone, 'blast')).toBe(false);
+    expect(run.skills.find((s) => s.spec.id === gone)?.upgrades.size).toBe(0);
+    expect(run.skills.find((s) => s.spec.id === gone)?.cooldownScale).toBe(1);
+    expect(run.loadout[slot]).toBe(gone);
+    expect(run.forgotten).toEqual([]);
+    expect(run.skillCount).toBe(4);
+    expect(run.applyCard('skill:fuel_bomb')).toBe(false);
+  });
+
+  it('still allows a new skill when a reserved forget slot leaves a free one', () => {
+    const run = noCrit(21);
+    expect(run.applyCard('skill:thermobaric')).toBe(true);
+    expect(run.applyCard('skill:dry_ice')).toBe(true);
+    arm(run, 'SK-FORGET');
+    run.advance(PRESSURE_DELAY + PRESSURE_WARN + 0.05);
+    expect(run.skills).toHaveLength(1);
+    expect(run.skillCount).toBe(2);
+    const gone = run.forgotten[0] ?? '';
+    const reserved = run.loadout.indexOf(gone);
+    expect(reserved).toBeGreaterThanOrEqual(0);
+    expect(eligibleCards(data, run).some((row) => row.card.id.startsWith('skill:'))).toBe(true);
+    expect(run.applyCard('skill:emp')).toBe(true);
+    expect(run.loadout[reserved]).toBe(gone);
+    expect(run.hasSkill('emp')).toBe(true);
+    expect(run.hasSkill(gone)).toBe(false);
+    expect(run.applyCard(`relearn:${gone}`)).toBe(true);
+    expect(run.hasSkill(gone)).toBe(true);
+    expect(run.loadout[reserved]).toBe(gone);
+    expect(run.hasUpgrade(gone, 'blast')).toBe(false);
+    expect(run.skillCount).toBe(3);
   });
 
   it('relearns at level 1 with upgrades and that skill’s overflow cleared, including a run-start core', () => {

@@ -424,8 +424,12 @@ export class Run implements SkillHost, BuildView {
     return this.skills.some((s) => s.spec.id === id);
   }
 
+  /**
+   * Slots the bar is using. A forgotten skill keeps its dashed frame, so that reservation
+   * counts toward the 4-skill cap and a new skill cannot be offered into it.
+   */
   get skillCount(): number {
-    return this.skills.length;
+    return this.skillSlots.length;
   }
 
   hasUpgrade(skill: string, upgrade: string): boolean {
@@ -475,12 +479,12 @@ export class Run implements SkillHost, BuildView {
       return true;
     }
     if (kind === 'skill' && a) {
-      if (this.hasSkill(a) || !this.data.skills.has(a) || this.skills.length >= this.combat.maxActiveSkills) {
+      if (this.hasSkill(a) || !this.data.skills.has(a) || this.skillSlots.length >= this.combat.maxActiveSkills) {
         return false;
       }
       this.restoreForgotten(a);
       this.learn(a);
-      return true;
+      return this.hasSkill(a);
     }
     if (kind === 'upgrade' && a && b) {
       const state = this.skills.find((s) => s.spec.id === a);
@@ -517,29 +521,34 @@ export class Run implements SkillHost, BuildView {
 
   private learn(id: string): void {
     const spec = this.data.skills.get(id);
-    if (!spec) {
+    if (!spec || this.hasSkill(id)) {
+      return;
+    }
+    const reserved = this.skillSlots.includes(id);
+    if (!reserved && this.skillSlots.length >= this.combat.maxActiveSkills) {
       return;
     }
     this.skills.push({ spec, upgrades: new Set(), cooldownT: 0.5, casts: 0, cooldownScale: 1 });
-    const hole = this.skillSlots.indexOf(null);
-    if (hole >= 0) {
-      this.skillSlots[hole] = id;
-    } else {
+    if (!reserved) {
       this.skillSlots.push(id);
     }
   }
 
-  /** Relearn card: level-1 base, prior upgrades and that skill's overflow conversions stay cleared. */
+  /**
+   * Relearn card: level-1 base, prior upgrades and that skill's overflow conversions stay cleared.
+   * The dashed slot is already reserved, so a full bar of equipped skills is not required to be under the cap.
+   */
   private relearnSkill(id: string): boolean {
-    if (!id || this.hasSkill(id) || !this.data.skills.has(id) || this.skills.length >= this.combat.maxActiveSkills) {
+    if (!id || this.hasSkill(id) || !this.data.skills.has(id) || !this.forgotten.includes(id)) {
       return false;
     }
-    if (!this.forgotten.includes(id)) {
+    const reserved = this.skillSlots.includes(id);
+    if (!reserved && this.skillSlots.length >= this.combat.maxActiveSkills) {
       return false;
     }
     this.restoreForgotten(id);
     this.learn(id);
-    return true;
+    return this.hasSkill(id);
   }
 
   private restoreForgotten(id: string): void {
@@ -557,10 +566,7 @@ export class Run implements SkillHost, BuildView {
       return false;
     }
     this.skills.splice(index, 1);
-    const slot = this.skillSlots.indexOf(id);
-    if (slot >= 0) {
-      this.skillSlots[slot] = null;
-    }
+    // Leave the id in the bar so the dashed frame stays reserved for this skill.
     this.clearSkillOverflow(id);
     if (!this.forgotten.includes(id)) {
       this.forgotten.push(id);
