@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { ZbDebug } from '../../src/debug';
+import { BOSS_BODIES } from '../../src/core/infinite/combo';
 
 const SHOTS_DIR = process.env.ZB_SHOTS_DIR ?? path.resolve('test-results', 'screenshots');
 const SAVE_KEY = 'zombie-blaster.save';
@@ -442,7 +443,10 @@ test('infinite mode stays locked until level 6 is cleared, then starts from the 
   expect(playing.perfTemperatureC).toBeNull();
   expect(playing.perfBatteryPercent).toBeNull();
   await expect(page.getByTestId('wave-chip')).toHaveText('第 1 轮');
-  await expect(page.getByTestId('hud-level')).toContainText('腐路暴徒');
+  const bossName = BOSS_BODIES.find((body) => body.id === playing.bossBody)?.name ?? '';
+  expect(bossName.length).toBeGreaterThan(0);
+  await expect(page.getByTestId('hud-level')).toHaveText(bossName);
+  await expect(page.getByTestId('hud-level')).not.toContainText('→');
   const modules = playing.bossModules.split(',').filter((id) => id.length > 0);
   expect(modules.length === 2 || modules.length === 3).toBe(true);
   expect(modules.includes('SK-CHARGE') && modules.includes('SK-DIVE')).toBe(false);
@@ -453,6 +457,7 @@ test('infinite mode stays locked until level 6 is cleared, then starts from the 
   expect((await debug(page)).infiniteBest).toBeGreaterThanOrEqual(1);
   await page.reload();
   await waitForBoot(page);
-  await expect(page.getByTestId('infinite-btn')).toContainText('最高');
+  await expect(page.getByTestId('infinite-btn')).toHaveText(/^无限模式 · 纪录 \d+ 轮$/);
+  await expect(page.getByTestId('infinite-btn')).not.toContainText('最高');
   expect(problems, problems.join('\n')).toEqual([]);
 });

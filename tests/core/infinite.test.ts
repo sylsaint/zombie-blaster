@@ -29,6 +29,7 @@ import { TRAUMA_CAP } from '../../src/render/shake';
 import { ENEMY_POOL_CAPACITY, MAX_PROJECTILES, ONSCREEN_CAP, Run } from '../../src/core/sim';
 import type { Enemy } from '../../src/core/entities';
 import { Rng } from '../../src/core/rng';
+import { BOSS_BODIES } from '../../src/core/infinite/combo';
 import { applyReward, defaultSave, grantInfinite, parseSave, SAVE_VERSION } from '../../src/core/save';
 import { gameData } from '../helpers/data';
 
@@ -570,6 +571,53 @@ describe('infinite mode rules', () => {
     expect(session.peakDrawCalls).toBe(40);
     expect(session.markLog[0]?.temperatureC).toBeNull();
     expect(session.markLog[0]?.batteryPercent).toBeNull();
+  });
+
+  it('keeps climbing past round 20 and stores that round instead of freezing the record', () => {
+    expect(hpMul(20)).toBe(8);
+    expect(hpMul(21)).toBeGreaterThan(8);
+    expect(hpMul(38)).toBeGreaterThan(hpMul(21));
+    const late = play(38);
+    expect(late.director.roundsCompleted).toBeGreaterThanOrEqual(38);
+    expect(late.director.round).toBeGreaterThanOrEqual(38);
+    expect(late.director.hpMul).toBeGreaterThan(8);
+    expect(late.director.eliteName).toBe('酸囊射手');
+    expect(late.director.preview).toBe(late.director.bossName);
+    expect(late.director.preview).not.toContain('→');
+    expect(late.director.preview).not.toContain('酸囊射手');
+    expect(BOSS_BODIES.map((body) => body.name)).toContain(late.director.preview);
+
+    let save = grantInfinite(cleared(1), 0, 0, 20);
+    expect(save.infiniteBest).toBe(20);
+    save = grantInfinite(save, 0, 0, late.director.round);
+    expect(save.infiniteBest).toBe(late.director.round);
+    expect(save.infiniteBest).toBeGreaterThan(20);
+    save = grantInfinite(save, 0, 0, 21);
+    expect(save.infiniteBest).toBe(late.director.round);
+    expect(parseSave(JSON.stringify(save)).data.infiniteBest).toBe(late.director.round);
+    expect(grantInfinite(save, 0, 0, 999).infiniteBest).toBe(999);
+    expect(grantInfinite(save, 0, 0, 9999).infiniteBest).toBe(9999);
+
+    const held = new Game(gameData(), { save: grantInfinite(cleared(1), 0, 0, 20), seed: 4 });
+    expect(held.startInfinite()).toBe(true);
+    held.run.hitWall(1_000_000);
+    for (let i = 0; i < 20 && held.screen !== 'result'; i++) {
+      held.update(0.1);
+    }
+    expect(held.screen).toBe('result');
+    expect(held.run.roundReached).toBe(1);
+    expect(held.result?.record).toBe(false);
+    expect(held.save.infiniteBest).toBe(20);
+
+    const fresh = new Game(gameData(), { save: cleared(1), seed: 5 });
+    expect(fresh.startInfinite()).toBe(true);
+    fresh.run.hitWall(1_000_000);
+    for (let i = 0; i < 20 && fresh.screen !== 'result'; i++) {
+      fresh.update(0.1);
+    }
+    expect(fresh.result?.record).toBe(true);
+    expect(fresh.result?.summary.roundReached).toBe(1);
+    expect(fresh.save.infiniteBest).toBe(1);
   });
 
   it('quitting an infinite run pays half and does not clear a campaign level', () => {

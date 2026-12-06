@@ -312,9 +312,9 @@ export class InfiniteDirector {
     return identityForRound(this.round).level;
   }
 
+  /** Boss name for the combat HUD. Elite names stay on the round banner, not in this line. */
   get preview(): string {
-    const row = identityForRound(this.round);
-    return `${row.eliteName} → ${this.bossName}`;
+    return this.bossName;
   }
 
   get eliteName(): string {
