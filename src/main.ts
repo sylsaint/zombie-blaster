@@ -625,9 +625,16 @@ function frame(now: number): void {
   if (g.mode === 'infinite' && g.screen !== 'menu' && g.screen !== 'result' && !g.hidden) {
     const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     const heap = typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
-    const marks = perf.note(real, { drawCalls: view?.drawCalls ?? 0, round: run.round, grunts: livingGrunts(run), heap });
+    const marks = perf.note(real, {
+      drawCalls: view?.drawCalls ?? 0,
+      round: run.round,
+      grunts: livingGrunts(run),
+      heap,
+      enemyPool: run.enemyCensus,
+      bulletPool: run.bulletCensus,
+    });
     for (const mark of marks) {
-      console.info('[zombie-blaster] infinite perf', mark);
+      console.info('[zb-session] [zombie-blaster] infinite perf', mark);
     }
   }
   fx.frame(g.hidden ? 0 : real, xpTarget, bars);
@@ -710,6 +717,14 @@ exposeDebug(() => {
     perfPeakDraw: perf.peakDrawCalls,
     perfTemperatureC: null,
     perfBatteryPercent: null,
+    enemyPoolLive: run?.enemyCensus.live ?? 0,
+    enemyPoolFree: run?.enemyCensus.free ?? 0,
+    enemyPoolAllocated: run?.enemyCensus.allocated ?? 0,
+    enemyPoolOff: run?.enemyCensus.offPool ?? 0,
+    bulletPoolLive: run?.bulletCensus.live ?? 0,
+    bulletPoolFree: run?.bulletCensus.free ?? 0,
+    bulletPoolAllocated: run?.bulletCensus.allocated ?? 0,
+    bulletPoolOff: run?.bulletCensus.offPool ?? 0,
   };
 });
 

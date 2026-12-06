@@ -11,8 +11,10 @@
    - `perfLowFps`：已采样帧里最慢 1% 的平均帧率
    - `perfPeakDraw`：本局见过的最大 Draw Call
    - `round` / `roundsCompleted` / `grunts` / `queue`
+   - `enemyPoolLive` / `enemyPoolFree` / `enemyPoolAllocated` / `enemyPoolOff`
+   - `bulletPoolLive` / `bulletPoolFree` / `bulletPoolAllocated` / `bulletPoolOff`
    - `perfTemperatureC`、`perfBatteryPercent`：恒为 `null`
-4. 会话走到 0 秒、6 分钟、12 分钟时，控制台打出 `[zombie-blaster] infinite perf`。每条都带 `avgFps`、`low1Fps`、`peakDrawCalls`、`round`、`grunts`，温度和电量字段是 `null`。把这三条和真机读数一起抄下来。
+4. 会话走到 0 秒、第 2 分钟（堆基线 H0）、6 分钟、12 分钟时，控制台打出 `[zb-session] [zombie-blaster] infinite perf`。每条都带 `avgFps`、`low1Fps`、`peakDrawCalls`、`round`、`grunts`、`heap`、`enemyPool`、`bulletPool`。第 6 和第 12 分钟带 `fpsFirst`，第 12 分钟另带 `fpsLast`。温度和电量字段是 `null`。`enemyPool.offPool` 与 `bulletPool.offPool` 不应随轮次往上爬。把这四条和真机读数一起抄下来。不要在本文件里填估计值。
 
 Draw Call 预算仍是 38。平均帧率门槛 ≥ 45，1% low ≥ 25。
 

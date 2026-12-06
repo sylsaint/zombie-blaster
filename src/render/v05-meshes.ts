@@ -98,6 +98,13 @@ export const GRUNT_LOD_CAMERA = { x: 0, y: 15.8, z: 10.2 } as const;
 export const GRUNT_LOD_DISTANCE = 28;
 /** Asset list: the nearest ~100 grunts stay on the high mesh when a crowd is larger than that. */
 export const GRUNT_HIGH_LOD_COUNT = 100;
+/** Infinite mode keeps the ?v=70 near/far split through this many living grunts (AC-INF-12). */
+export const GRUNT_LOD_MID_COUNT = 72;
+/** Above this, only the locked target and the nearest ~48 grunts stay on the high mesh. */
+export const GRUNT_LOD_DENSE_COUNT = 108;
+export const GRUNT_LOD_DENSE_NEAR = 48;
+/** Non-focus hit flash samples every other frame above this many living grunts. Campaign included. */
+export const GRUNT_FLASH_CROWD = 36;
 
 export function gruntCameraDistance(x: number, z: number): number {
   const dx = x - GRUNT_LOD_CAMERA.x;
@@ -112,18 +119,93 @@ export interface LodCandidate {
   z: number;
 }
 
-/** High-mesh ids: the nearest `GRUNT_HIGH_LOD_COUNT` grunts that are still inside `GRUNT_LOD_DISTANCE`. */
-export function highLodIds(candidates: readonly LodCandidate[]): Set<number> {
+export interface GruntLodOptions {
+  /** Living on-screen grunts. Defaults to the candidate count. */
+  onScreen?: number;
+  /** The 73–108 and 109–144 tiers apply only in infinite mode. */
+  infinite?: boolean;
+  /** Aim-locked grunt. Stays on the high mesh in the crowded tiers. -1 means none. */
+  lockedId?: number;
+}
+
+function rankLod(candidates: readonly LodCandidate[]): { id: number; distance: number }[] {
   const ranked = candidates.map((c) => ({ id: c.id, distance: gruntCameraDistance(c.x, c.z) }));
   ranked.sort((a, b) => a.distance - b.distance || a.id - b.id);
+  return ranked;
+}
+
+/** ?v=70 rule: the nearest `GRUNT_HIGH_LOD_COUNT` grunts that are still inside `GRUNT_LOD_DISTANCE`. */
+function highLodIdsNear(candidates: readonly LodCandidate[]): Set<number> {
   const high = new Set<number>();
-  for (const row of ranked) {
+  for (const row of rankLod(candidates)) {
     if (high.size >= GRUNT_HIGH_LOD_COUNT || row.distance > GRUNT_LOD_DISTANCE) {
       break;
     }
     high.add(row.id);
   }
   return high;
+}
+
+function hasCandidate(candidates: readonly LodCandidate[], id: number): boolean {
+  if (id < 0) {
+    return false;
+  }
+  for (const c of candidates) {
+    if (c.id === id) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * High-mesh ids.
+ * Campaign, and infinite crowds of ≤ 72, use the ?v=70 near/far split.
+ * Infinite 73–108 keeps that near set and also the locked target.
+ * Infinite 109+ keeps the locked target and the nearest ~48, everyone else on LOD1.
+ */
+export function highLodIds(candidates: readonly LodCandidate[], options: GruntLodOptions = {}): Set<number> {
+  const onScreen = options.onScreen ?? candidates.length;
+  const infinite = options.infinite === true;
+  const lockedId = options.lockedId ?? -1;
+  if (!infinite || onScreen <= GRUNT_LOD_MID_COUNT) {
+    return highLodIdsNear(candidates);
+  }
+  if (onScreen <= GRUNT_LOD_DENSE_COUNT) {
+    const high = highLodIdsNear(candidates);
+    if (hasCandidate(candidates, lockedId)) {
+      high.add(lockedId);
+    }
+    return high;
+  }
+  const high = new Set<number>();
+  const ranked = rankLod(candidates);
+  const nearCount = Math.min(GRUNT_LOD_DENSE_NEAR, ranked.length);
+  for (let i = 0; i < nearCount; i++) {
+    const id = ranked[i]?.id;
+    if (id !== undefined) {
+      high.add(id);
+    }
+  }
+  if (hasCandidate(candidates, lockedId)) {
+    high.add(lockedId);
+  }
+  return high;
+}
+
+/**
+ * Frames between non-focus grunt hit flashes.
+ * Infinite mode samples every 2 frames above 72 living grunts and every 3 above 108.
+ * The ?v=70 every-other-frame rule above 36 still applies, including campaign.
+ */
+export function gruntFlashStride(living: number, infinite: boolean): number {
+  if (infinite && living > GRUNT_LOD_DENSE_COUNT) {
+    return 3;
+  }
+  if ((infinite && living > GRUNT_LOD_MID_COUNT) || living > GRUNT_FLASH_CROWD) {
+    return 2;
+  }
+  return 1;
 }
 
 /**

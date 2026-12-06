@@ -432,7 +432,11 @@ test('infinite mode stays locked until level 6 is cleared, then starts from the 
   const playing = await debug(page);
   expect(playing.mode).toBe('infinite');
   expect(playing.round).toBe(1);
-  expect(playing.grunts).toBeLessThanOrEqual(48);
+  expect(playing.grunts).toBeLessThanOrEqual(144);
+  expect(playing.enemyPoolAllocated).toBeGreaterThan(0);
+  expect(playing.bulletPoolAllocated).toBeGreaterThan(0);
+  expect(playing.enemyPoolOff).toBe(0);
+  expect(playing.bulletPoolOff).toBe(0);
   expect(playing.drawCalls).toBeGreaterThan(0);
   expect(playing.drawCalls).toBeLessThanOrEqual(38);
   expect(playing.perfTemperatureC).toBeNull();

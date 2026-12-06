@@ -22,6 +22,7 @@ import { enemySpec, getLevel, type GameData } from './data';
 import { affixCap, InfiniteDirector, INFINITE_RUSH, OVERFLOW_COOLDOWN, OVERFLOW_GUN, overflowFactor, powerDamageBonus, wallRepairRatio, type SpawnOrder } from './infinite';
 import { createKit, MODULE_INTERVAL, shieldNeedsStrike, unlockedCount, type BossModuleId } from './infinite/combo';
 import type { AcidBall, Arc, Bolt, BossMark, BossProp, BossWindup, BossWindupKind, Enemy, Explosion, GunFlags, Impact, MuzzleFlash, Projectile, Telegraph, Zone } from './entities';
+import { ObjectPool, type PoolCensus } from './pool';
 import { spawnSchedule, type LevelData, type SpawnEntry } from './level';
 import type { Outcome, RunSummary } from './rewards';
 import { Rng } from './rng';
@@ -63,6 +64,11 @@ export const CORPSE_TIME = 0.45;
 /** Knock-back velocity decay rate (1/s); a push of d metres starts at d × KNOCK_DECAY m/s. */
 export const KNOCK_DECAY = 12;
 export const MAX_PROJECTILES = 700;
+/**
+ * Living infinite cap (144) plus a corpse generation, one elite, and one boss.
+ * Slots are allocated once. A full pool recycles the oldest corpse instead of calling `new`.
+ */
+export const ENEMY_POOL_CAPACITY = 360;
 /** Elites take control effects (freeze, paralysis) at half duration (enemies.md §2). */
 export const ELITE_CONTROL_SCALE = 0.5;
 export const ACID_SPEED = 9;
@@ -189,6 +195,8 @@ export class Run implements SkillHost, BuildView {
   readonly skills: SkillState[] = [];
   readonly enemies: Enemy[] = [];
   readonly projectiles: Projectile[] = [];
+  private readonly enemyPool: ObjectPool<Enemy>;
+  private readonly projectilePool: ObjectPool<Projectile>;
   readonly zones: Zone[] = [];
   readonly explosions: Explosion[] = [];
   readonly arcs: Arc[] = [];
@@ -221,6 +229,8 @@ export class Run implements SkillHost, BuildView {
   private readonly overflowCounts: Record<string, number> = {};
   /** Infinite mode: crowded grunts hurry toward the wall while a boss is up. */
   private gruntRush = false;
+  /** Projectile currently integrated, so a full pool will not recycle it out from under the step. */
+  private projectileBusy: Projectile | null = null;
 
   constructor(
     readonly data: GameData,
@@ -237,6 +247,9 @@ export class Run implements SkillHost, BuildView {
     this.infinite = opts.infinite === true;
     this.director = this.infinite ? new InfiniteDirector(this.rng, { hp: (id) => enemySpec(this.data, id).hp, eliteHp: (index) => this.eliteBaseHp(index) }) : null;
     this.schedule = this.infinite ? [] : spawnSchedule(level);
+    const placeholder = enemySpec(this.data, 'walker');
+    this.enemyPool = new ObjectPool(ENEMY_POOL_CAPACITY, () => blankEnemy(placeholder));
+    this.projectilePool = new ObjectPool(MAX_PROJECTILES, blankProjectile);
     this.fireT = this.combat.gun.fireInterval;
     if (opts.startSkill && data.skills.has(opts.startSkill)) {
       this.learn(opts.startSkill);
@@ -334,6 +347,16 @@ export class Run implements SkillHost, BuildView {
       }
     }
     return n;
+  }
+
+  /** In-use enemies versus the fixed pool. `offPool` stays 0 when recycle returns every slot. */
+  get enemyCensus(): PoolCensus {
+    return this.enemyPool.census(this.enemies.length);
+  }
+
+  /** In-use projectiles versus the fixed pool. `offPool` stays 0 when recycle returns every slot. */
+  get bulletCensus(): PoolCensus {
+    return this.projectilePool.census(this.projectiles.length);
   }
 
   get spawnsRemaining(): number {
@@ -516,41 +539,40 @@ export class Run implements SkillHost, BuildView {
     const x = at?.x ?? (spec.elite ? this.rng.range(-2.5, 2.5) : this.rng.range(-edge, edge));
     const z = at?.z ?? field.spawnZ - this.rng.next() * field.spawnDepth;
     const stagger = spec.elite ? 0 : this.rng.next() * 0.9;
-    const e: Enemy = {
-      id: this.nextId++,
-      spec,
-      x,
-      z,
-      hp,
-      maxHp: hp,
-      state: 'alive',
-      deathT: 0,
-      flashT: 0,
-      squashT: 0,
-      frozenT: 0,
-      stunT: 0,
-      slowT: 0,
-      slowAmount: 0,
-      knockV: 0,
-      attackT: 0,
-      stopZ: this.combat.wall.meleeStopZ - spec.radius * 0.5 - stagger,
-      attacking: false,
-      lastElement: 'physical',
-      phase: this.rng.range(0, Math.PI * 2),
-      bossPhase: spec.boss === 'none' ? 0 : 1,
-      bossTimer: spec.boss === 'none' ? 0 : 0.6,
-      runnerTimer: MUTANT_BOSS.runnerInterval,
-      bossTimerB: spec.boss === 'highway' ? HIGHWAY_BOSS.slamInterval : 0,
-      bossCasts: 0,
-      vulnerableT: 0,
-      shield: false,
-      dashing: false,
-      dashBack: false,
-      windup: null,
-      attackScale,
-      kit: null,
-      tintHex: -1,
-    };
+    const e = this.takeEnemy();
+    e.id = this.nextId++;
+    e.spec = spec;
+    e.x = x;
+    e.z = z;
+    e.hp = hp;
+    e.maxHp = hp;
+    e.state = 'alive';
+    e.deathT = 0;
+    e.flashT = 0;
+    e.squashT = 0;
+    e.frozenT = 0;
+    e.stunT = 0;
+    e.slowT = 0;
+    e.slowAmount = 0;
+    e.knockV = 0;
+    e.attackT = 0;
+    e.stopZ = this.combat.wall.meleeStopZ - spec.radius * 0.5 - stagger;
+    e.attacking = false;
+    e.lastElement = 'physical';
+    e.phase = this.rng.range(0, Math.PI * 2);
+    e.bossPhase = spec.boss === 'none' ? 0 : 1;
+    e.bossTimer = spec.boss === 'none' ? 0 : 0.6;
+    e.runnerTimer = MUTANT_BOSS.runnerInterval;
+    e.bossTimerB = spec.boss === 'highway' ? HIGHWAY_BOSS.slamInterval : 0;
+    e.bossCasts = 0;
+    e.vulnerableT = 0;
+    e.shield = false;
+    e.dashing = false;
+    e.dashBack = false;
+    e.windup = null;
+    e.attackScale = attackScale;
+    e.kit = null;
+    e.tintHex = -1;
     this.enemies.push(e);
     if (spec.boss !== 'none') {
       this.events.push({ type: 'bossSpawn', id: spec.id, name: spec.name });
@@ -693,33 +715,132 @@ export class Run implements SkillHost, BuildView {
       radius: BULLET_RADIUS,
       damage,
       pierce,
-      hits: skip === null ? [] : [skip],
       gun: flags,
     });
+    if (skip !== null) {
+      const shot = this.projectiles[this.projectiles.length - 1];
+      shot?.hits.push(skip);
+    }
     return true;
   }
 
   launch(init: ProjectileInit): Projectile {
-    const p: Projectile = {
-      id: this.nextId++,
-      traveled: 0,
-      pierce: 0,
-      hits: [],
-      alive: true,
-      knockback: 0,
-      critBonus: 0,
-      target: null,
-      homingId: -1,
-      onHit: null,
-      onExpire: null,
-      gun: null,
-      delay: 0,
-      groundOnly: false,
-      trail: null,
-      ...init,
-    };
+    const p = this.takeProjectile();
+    this.assignProjectile(p, init);
     this.projectiles.push(p);
     return p;
+  }
+
+  /** Puts every live projectile back in the pool. */
+  recycleProjectiles(): void {
+    for (const p of this.projectiles) {
+      this.releaseProjectile(p);
+    }
+    this.projectiles.length = 0;
+  }
+
+  private takeEnemy(): Enemy {
+    const slot = this.enemyPool.acquire();
+    if (slot) {
+      return slot;
+    }
+    const corpse = this.evictOldestCorpse();
+    if (corpse) {
+      return corpse;
+    }
+    throw new Error('enemy pool exhausted');
+  }
+
+  /** Reuses a checked-out corpse slot. The slot stays out of the free list. */
+  private evictOldestCorpse(): Enemy | null {
+    let index = -1;
+    let bestT = -1;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e && e.state === 'dying' && e.deathT >= bestT) {
+        bestT = e.deathT;
+        index = i;
+      }
+    }
+    if (index < 0) {
+      return null;
+    }
+    const [e] = this.enemies.splice(index, 1);
+    return e ?? null;
+  }
+
+  private releaseEnemy(e: Enemy): void {
+    e.windup = null;
+    e.kit = null;
+    e.state = 'dying';
+    e.hp = 0;
+    this.enemyPool.release(e);
+  }
+
+  private takeProjectile(): Projectile {
+    const slot = this.projectilePool.acquire();
+    if (slot) {
+      return slot;
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const candidate = this.projectiles[i];
+      if (candidate && candidate !== this.projectileBusy) {
+        this.projectiles.splice(i, 1);
+        candidate.alive = false;
+        candidate.onHit = null;
+        candidate.onExpire = null;
+        candidate.gun = null;
+        candidate.trail = null;
+        candidate.target = null;
+        candidate.hits.length = 0;
+        return candidate;
+      }
+    }
+    throw new Error('projectile pool exhausted');
+  }
+
+  private assignProjectile(p: Projectile, init: ProjectileInit): void {
+    p.id = this.nextId++;
+    p.kind = init.kind;
+    p.element = init.element;
+    p.x = init.x;
+    p.z = init.z;
+    p.vx = init.vx;
+    p.vz = init.vz;
+    p.traveled = init.traveled ?? 0;
+    p.range = init.range;
+    p.radius = init.radius;
+    p.damage = init.damage;
+    p.pierce = init.pierce ?? 0;
+    p.alive = init.alive ?? true;
+    p.knockback = init.knockback ?? 0;
+    p.critBonus = init.critBonus ?? 0;
+    p.target = init.target ?? null;
+    p.homingId = init.homingId ?? -1;
+    p.onHit = init.onHit ?? null;
+    p.onExpire = init.onExpire ?? null;
+    p.gun = init.gun ?? null;
+    p.delay = init.delay ?? 0;
+    p.groundOnly = init.groundOnly ?? false;
+    p.trail = init.trail ?? null;
+    p.hits.length = 0;
+    const hits = init.hits;
+    if (hits && hits !== p.hits) {
+      for (let i = 0; i < hits.length; i++) {
+        p.hits.push(hits[i] ?? 0);
+      }
+    }
+  }
+
+  private releaseProjectile(p: Projectile): void {
+    p.alive = false;
+    p.onHit = null;
+    p.onExpire = null;
+    p.gun = null;
+    p.trail = null;
+    p.target = null;
+    p.hits.length = 0;
+    this.projectilePool.release(p);
   }
 
   private moveProjectiles(dt: number): void {
@@ -729,6 +850,7 @@ export class Run implements SkillHost, BuildView {
       if (!p || !p.alive) {
         continue;
       }
+      this.projectileBusy = p;
       if (p.delay > 0) {
         p.delay -= dt;
         continue;
@@ -816,10 +938,13 @@ export class Run implements SkillHost, BuildView {
         p.alive = false;
       }
     }
+    this.projectileBusy = null;
     let w = 0;
     for (const p of this.projectiles) {
       if (p.alive) {
         this.projectiles[w++] = p;
+      } else {
+        this.releaseProjectile(p);
       }
     }
     this.projectiles.length = w;
@@ -1347,6 +1472,8 @@ export class Run implements SkillHost, BuildView {
     for (const e of this.enemies) {
       if (e.state === 'alive' || e.deathT < CORPSE_TIME) {
         this.enemies[w++] = e;
+      } else {
+        this.releaseEnemy(e);
       }
     }
     this.enemies.length = w;
@@ -1393,7 +1520,7 @@ export class Run implements SkillHost, BuildView {
     this.zones.length = 0;
     this.acid.length = 0;
     this.props.length = 0;
-    this.projectiles.length = 0;
+    this.recycleProjectiles();
     this.telegraphs.length = 0;
     this.shockwaveT = -1;
   }
@@ -2191,6 +2318,73 @@ export class Run implements SkillHost, BuildView {
       this.kill(elite, false);
     }
   }
+}
+
+function blankEnemy(spec: Enemy['spec']): Enemy {
+  return {
+    id: 0,
+    spec,
+    x: 0,
+    z: 0,
+    hp: 0,
+    maxHp: 0,
+    state: 'dying',
+    deathT: 0,
+    flashT: 0,
+    squashT: 0,
+    frozenT: 0,
+    stunT: 0,
+    slowT: 0,
+    slowAmount: 0,
+    knockV: 0,
+    attackT: 0,
+    stopZ: 0,
+    attacking: false,
+    lastElement: 'physical',
+    phase: 0,
+    bossPhase: 0,
+    bossTimer: 0,
+    runnerTimer: 0,
+    bossTimerB: 0,
+    bossCasts: 0,
+    vulnerableT: 0,
+    shield: false,
+    dashing: false,
+    dashBack: false,
+    windup: null,
+    attackScale: 1,
+    kit: null,
+    tintHex: -1,
+  };
+}
+
+function blankProjectile(): Projectile {
+  return {
+    id: 0,
+    kind: 'bullet',
+    element: 'physical',
+    x: 0,
+    z: 0,
+    vx: 0,
+    vz: 0,
+    traveled: 0,
+    range: 0,
+    radius: 0,
+    damage: 0,
+    pierce: 0,
+    hits: [],
+    alive: false,
+    knockback: 0,
+    critBonus: 0,
+    target: null,
+    homingId: -1,
+    onHit: null,
+    onExpire: null,
+    gun: null,
+    delay: 0,
+    groundOnly: false,
+    trail: null,
+  };
 }
 
 function ageOut(list: { t: number }[], dt: number, life: number): void {

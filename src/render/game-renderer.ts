@@ -226,7 +226,12 @@ export class GameRenderer {
     }
     this.hero.update(run ? run.aimAngle : 0, state.time, state.dt, !run);
     this.hero.muzzle(this.muzzle);
-    this.enemies.update(run ? run.enemies : [], run ? run.time : state.time, state.screen !== 'result');
+    const nearest = run?.nearestEnemy() ?? null;
+    const lockedId = nearest && nearest.spec.boss === 'none' && !nearest.spec.elite ? nearest.id : -1;
+    this.enemies.update(run ? run.enemies : [], run ? run.time : state.time, state.screen !== 'result', {
+      infinite: run?.infinite === true,
+      lockedId,
+    });
     this.effects.update(run, this.muzzle, state.time, state.simDt);
     this.particles.update(state.simDt > 0 || !run ? state.dt : 0);
     this.renderer.render(this.scene, this.camera);
