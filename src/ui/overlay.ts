@@ -6,6 +6,7 @@ import type { Offer, RunResult, Screen } from '../core/game';
 import type { LevelData } from '../core/level';
 import { formatRewardLines } from '../core/rewards';
 import { activeStartCore, armoryCost, ARMORY_TRACKS, canBuyArmory, levelRecord, unlockedCores, type ArmoryTrackId, type SaveData } from '../core/save';
+import { campaignLevelLabel, campaignWaveLabel, infiniteBossLabel, infiniteMenuLabel, infiniteRecordLine, infiniteRoundLabel } from './hud-copy';
 
 export interface OverlayHandlers {
   onSelectLevel(index: number): void;
@@ -50,9 +51,10 @@ export interface HudView {
   wallHp: number;
   wallMax: number;
   skills: readonly SkillSlot[];
-  /** Infinite mode replaces the wave chip with the round and the elite → boss preview. */
+  /** Infinite mode replaces the wave chip with the current round and the middle line with the boss name. */
   infinite: boolean;
   round: number;
+  /** This round's boss name. Campaign ignores it. */
   preview: string;
 }
 
@@ -260,7 +262,7 @@ export class Overlay {
     starsEl.textContent = starsText(stars);
     starsEl.dataset.stars = String(stars);
     this.text('level-featured', `${selected.featured} · ${selected.recommend}`);
-    this.text('hud-level', `第 ${selected.levelIndex} 关`);
+    this.text('hud-level', campaignLevelLabel(selected.levelIndex));
 
     for (const t of ARMORY_TRACKS) {
       const btn = this.armory[t];
@@ -289,8 +291,7 @@ export class Overlay {
     infiniteBtn.classList.toggle('is-locked', !open);
     infiniteBtn.dataset.state = open ? 'open' : 'locked';
     infiniteBtn.title = open ? '一直打下去' : '通关第 6 关后解锁';
-    const best = save.infiniteBest;
-    infiniteBtn.textContent = open && best > 0 ? `无限模式 · 最高 ${best} 轮` : '无限模式';
+    infiniteBtn.textContent = infiniteMenuLabel(open, save.infiniteBest);
     this.setMuted(save.settings.muted);
     this.setShake(save.settings.shake);
     this.setHaptics(save.settings.haptics);
@@ -304,9 +305,9 @@ export class Overlay {
   }
 
   setHud(view: HudView): void {
-    const wave = view.infinite ? `第 ${Math.max(1, view.round)} 轮` : `波次 ${Math.max(1, view.wave)}/${view.waveCount}`;
+    const wave = view.infinite ? infiniteRoundLabel(view.round) : campaignWaveLabel(view.wave, view.waveCount);
     if (view.infinite) {
-      this.text('hud-level', view.preview.length > 0 ? view.preview : '无限模式');
+      this.text('hud-level', infiniteBossLabel(view.preview));
     }
     if (this.last['wave-chip'] !== wave) {
       this.text('wave-chip', wave);
@@ -448,7 +449,7 @@ export class Overlay {
     this.cards[0]?.focus({ preventScroll: true });
   }
 
-  showResult(result: RunResult, level: LevelData): void {
+  showResult(result: RunResult, level: LevelData, bestRound = 0): void {
     const { summary, reward } = result;
     const infinite = summary.mode === 'infinite';
     const win = summary.outcome === 'win';
@@ -473,8 +474,9 @@ export class Overlay {
     const rows = formatRewardLines(reward);
     if (infinite) {
       rows.push(`最高连杀 ${summary.maxCombo ?? 0}`);
-      if (result.record) {
-        rows.push(`新纪录 · 第 ${summary.roundReached ?? 0} 轮`);
+      const recordLine = infiniteRecordLine(result.record, summary.roundReached ?? 0, bestRound);
+      if (recordLine) {
+        rows.push(recordLine);
       }
     } else if (!win) {
       rows.push(`按进度结算 · 第 ${level.levelIndex} 关 ${level.title}`);

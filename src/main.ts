@@ -433,7 +433,7 @@ function bindGame(g: Game): void {
         audio.play('cardPick');
         break;
       case 'result':
-        overlay.showResult(event.result, g.level);
+        overlay.showResult(event.result, g.level, g.save.infiniteBest);
         audio.play(event.result.summary.outcome === 'win' ? 'win' : 'lose');
         if (event.result.reward.coins > 0) {
           audio.play('coinTally');
