@@ -92,6 +92,8 @@ export class Game {
   private endT = -1;
   private rouletteLeft = 0;
   private rouletteTotal = 0;
+  /** Sap/forget banners wait until an open 3-pick closes. The effect itself already landed. */
+  private heldPressure: Extract<RunEvent, { type: 'pressure' }>[] = [];
   private readonly seeds: Rng;
   private readonly offerRng: Rng;
   private readonly grants: readonly string[];
@@ -323,6 +325,7 @@ export class Game {
     if (!this.openOffer()) {
       this.slowdown = -1;
       this.setScreen('playing');
+      this.flushPressure();
     }
     return true;
   }
@@ -379,6 +382,7 @@ export class Game {
     }
     if (this.slowdown >= OFFER_SLOWDOWN && !this.openOffer()) {
       this.slowdown = -1;
+      this.flushPressure();
     }
   }
 
@@ -489,6 +493,7 @@ export class Game {
 
   private drainRunEvents(): void {
     const events = this._run.events.splice(0);
+    const holdBanner = this._run.pending.length > 0;
     for (const event of events) {
       if (event.type === 'hitStop') {
         const small = event.seconds <= CRIT_HIT_STOP;
@@ -496,6 +501,18 @@ export class Game {
           this.hitStop = Math.max(this.hitStop, event.seconds);
         }
       }
+      if (event.type === 'pressure' && holdBanner) {
+        this.heldPressure.push(event);
+        continue;
+      }
+      this.emit({ type: 'run', event });
+    }
+  }
+
+  /** Plays sap/forget lines only after the upgrade modal has closed. */
+  private flushPressure(): void {
+    const queued = this.heldPressure.splice(0);
+    for (const event of queued) {
       this.emit({ type: 'run', event });
     }
   }
@@ -537,6 +554,7 @@ export class Game {
     this.endT = -1;
     this.rouletteLeft = 0;
     this.rouletteTotal = 0;
+    this.heldPressure.length = 0;
   }
 
   private setScreen(to: Screen): void {

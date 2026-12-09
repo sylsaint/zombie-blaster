@@ -155,6 +155,11 @@ export class GameRenderer {
     return results.slice(0, 3).every(Boolean);
   }
 
+  /** Sap cast: reticle and muzzle dip orange for 160 ms. Trauma stays untouched. */
+  sapPulse(): void {
+    this.effects.sapPulse();
+  }
+
   addTrauma(amount: number): void {
     this.shake.add(amount);
   }

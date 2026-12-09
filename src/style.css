@@ -584,6 +584,40 @@ body {
   animation: pop 420ms cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 
+/* Sap debt sits 8 px under the top bar. It is not one of the three top controls. */
+.sap-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  height: 32px;
+  margin: 8px auto 0;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  background: rgba(26, 26, 31, 0.82);
+  color: #f4a261;
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 32px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sap-chip[hidden] {
+  display: none;
+}
+
+.sap-chip.is-hiding {
+  animation: sap-fade 150ms ease forwards;
+}
+
+.sap-chip__arrow {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
 .xp {
   margin-top: 8px;
   margin-right: 52px;
@@ -768,6 +802,32 @@ body {
   animation: pop 300ms cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 
+.skill--empty {
+  background: transparent;
+  box-shadow: none;
+  border: 1.5px dashed rgba(123, 97, 255, 0.45);
+  overflow: visible;
+}
+
+.skill--empty.is-shatter {
+  overflow: visible;
+}
+
+.skill.is-relearn {
+  animation: pop 160ms cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.skill__shard {
+  position: absolute;
+  left: 21px;
+  top: 21px;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  pointer-events: none;
+  animation: shard-out 280ms ease-out forwards;
+}
+
 .skill--fire {
   --skill-color: linear-gradient(180deg, #ff9a5a, #e2552a);
 }
@@ -867,6 +927,14 @@ body {
 
 .floater--info {
   color: var(--gold);
+}
+
+.floater--pressure {
+  font-family: 'ZB Display', var(--font-display);
+  color: #fff;
+  -webkit-text-stroke: 4px #1a1a1f;
+  text-shadow: none;
+  animation: pressure-banner 1200ms linear forwards;
 }
 
 .fx-canvas {
@@ -1300,6 +1368,38 @@ body[data-settings='open'] .mute-btn {
 @keyframes pop {
   0% {
     transform: scale(1.5);
+  }
+}
+
+@keyframes sap-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes shard-out {
+  to {
+    transform: translate(var(--dx), var(--dy)) scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes pressure-banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  8.33% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  91.67% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
   }
 }
 

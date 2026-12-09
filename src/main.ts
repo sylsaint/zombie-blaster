@@ -356,6 +356,20 @@ function onRunEvent(e: RunEvent): void {
     case 'bossWindup':
       audio.play(e.kind === 'charge' ? 'bossCharge' : 'bossWarning', { volume: 0.85 });
       break;
+    case 'pressureWindup':
+      audio.play('bossWarning', { volume: 0.7 });
+      break;
+    case 'pressure': {
+      if (e.skill === 'SK-SAP') {
+        audio.play('gateBad', { rate: 0.85, exact: true });
+        view?.sapPulse();
+      } else {
+        audio.play('iceShatter', { rate: 0.9, exact: true });
+      }
+      const rect = app.getBoundingClientRect();
+      overlay.pressureBanner(e.text, rect.width / 2, rect.height * 0.42);
+      break;
+    }
     case 'bossInterrupt':
       audio.play('bossStun');
       banner('技能打断！', 'good', 0.4);
@@ -525,7 +539,15 @@ function livingGrunts(run: { enemies: readonly { state: string; spec: { boss: st
 }
 
 function skillSlots(g: Game): SkillSlot[] {
-  return g.run.skills.map((s) => {
+  const slots = g.run.loadout.length > 0 ? g.run.loadout : g.run.skills.map((s) => s.spec.id);
+  return slots.map((id) => {
+    if (!id) {
+      return { id: '', name: '', element: 'physical', cooldown: 0, upgrades: 0, maxUpgrades: 0, empty: true };
+    }
+    const s = g.run.skills.find((skill) => skill.spec.id === id);
+    if (!s) {
+      return { id: '', name: '', element: 'physical', cooldown: 0, upgrades: 0, maxUpgrades: 0, empty: true };
+    }
     const cd = s.spec.cooldown > 0 ? s.cooldownT / s.spec.cooldown : 0;
     return { id: s.spec.id, name: s.spec.name, element: s.spec.element, cooldown: cd, upgrades: s.upgrades.size, maxUpgrades: s.spec.upgrades.length };
   });
@@ -591,6 +613,7 @@ function frame(now: number): void {
       infinite: g.mode === 'infinite',
       round: run.round,
       preview: run.infinitePreview,
+      sapTotal: run.sapTotal,
     });
     if (view) {
       for (const e of run.enemies) {

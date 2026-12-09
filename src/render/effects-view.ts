@@ -108,6 +108,16 @@ interface RoundGhost {
   t: number;
 }
 
+/** Two dark-to-bright pulses across the 1.5 s warning, then hold solid. */
+function pressurePulse(t: number, duration: number): number {
+  const u = duration > 0 ? Math.min(1, Math.max(0, t / duration)) : 1;
+  if (u >= 0.92) {
+    return 1;
+  }
+  const arch = Math.sin(((u / 0.92) * 2 % 1) * Math.PI);
+  return 0.28 + 0.72 * arch;
+}
+
 export class EffectsView {
   private readonly bulletHeads: Batch;
   private readonly bulletTrails: Batch;
@@ -139,6 +149,9 @@ export class EffectsView {
   private readonly shockwave: Mesh;
   private readonly shockwaveMat: MeshBasicMaterial;
   private readonly reticleRing: Mesh;
+  private reticleMat: MeshBasicMaterial | null = null;
+  /** Seconds left on the sap “strength pulled away” pulse. No screen shake. */
+  private sapLeft = 0;
   private readonly reticleDot: Mesh;
   private readonly aimLine: Line;
   private readonly aimPositions: BufferAttribute;
@@ -229,6 +242,7 @@ export class EffectsView {
 
     const ringMat = glowMaterial(1);
     ringMat.color.setHex(PALETTE.cyan);
+    this.reticleMat = ringMat;
     this.reticleRing = new Mesh(dashedRing(), ringMat);
     this.reticleDot = new Mesh(new CircleGeometry(0.13, 16).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xffffff, fog: false }));
     this.aimPositions = new BufferAttribute(new Float32Array(6), 3);
@@ -277,8 +291,24 @@ export class EffectsView {
     ];
   }
 
+  /** 160 ms shrink and orange tint. Does not add trauma. */
+  sapPulse(): void {
+    this.sapLeft = 0.16;
+  }
+
+  private sapScale(): number {
+    if (this.sapLeft <= 0) {
+      return 1;
+    }
+    const k = this.sapLeft / 0.16;
+    return 1 - 0.15 * Math.sin((1 - k) * Math.PI);
+  }
+
   /** `run` null hides everything (menu). `muzzle` is the hero's rifle tip in world space. */
   update(run: Run | null, muzzle: Vector3, time: number, dt: number): void {
+    if (this.sapLeft > 0) {
+      this.sapLeft = Math.max(0, this.sapLeft - Math.max(0, dt));
+    }
     this.strikeDark.visible = false;
     this.strikeCyan.visible = false;
     if (run !== this.roundRun) {
@@ -301,8 +331,9 @@ export class EffectsView {
       const muzzleLife = gun >= 5 ? 0.1 : gun >= 1 ? 0.09 : 0.08;
       for (const m of run.muzzles) {
         const fade = 1 - m.t / muzzleLife;
-        this.c.setHex(PALETTE.muzzle).multiplyScalar(Math.max(0.3, fade));
-        const s = 0.95 * muzzleScale * (0.9 + ((m.angle * 1000) % 1) * 0.25);
+        const sap = this.sapScale();
+        this.c.setHex(sap < 1 ? 0xe76f51 : PALETTE.muzzle).multiplyScalar(Math.max(0.3, fade) * (0.7 + 0.3 * sap));
+        const s = 0.95 * muzzleScale * (0.9 + ((m.angle * 1000) % 1) * 0.25) * sap;
         this.muzzles.push(muzzle.x, muzzle.y, muzzle.z, -run.aimAngle, 0, (m.angle * 977) % Math.PI, s, s, s, this.c);
         if (m.t < 0.04) {
           this.c.setHex(0xffffff).multiplyScalar(0.7 * (1 - m.t / 0.04));
@@ -789,8 +820,11 @@ export class EffectsView {
   private telegraphs(run: Run, time: number): void {
     this.c.setHex(0xff3b30);
     for (const tel of run.telegraphs) {
-      const k = 0.55 + 0.45 * Math.sin(time * 10);
-      this.c.setHex(0xff3b30).multiplyScalar(k);
+      const pressure = tel.pressure === true;
+      const k = pressure ? pressurePulse(tel.t, tel.duration) : 0.55 + 0.45 * Math.sin(time * 10);
+      const tint = tel.tint ?? 0xff3b30;
+      const ringOpacity = tel.ringOpacity ?? 1;
+      this.c.setHex(tint).multiplyScalar(k * ringOpacity);
       if (tel.kind === 'lane' || tel.kind === 'fan') {
         const origin = run.boss()?.z ?? tel.z;
         const len = Math.max(1, Math.abs(origin - run.combat.wall.meleeStopZ));
@@ -806,9 +840,12 @@ export class EffectsView {
           this.lanes.push(tel.x, 0.07, mid, 0, 0, 0, 1, 1, len, this.c);
         }
       } else {
-        const r = 1.15 + 0.15 * Math.sin(time * 8);
-        this.rings.push(tel.x, 0.07, tel.z, time * 2, 0, 0, r, 1, r, this.c);
-        this.discs.push(tel.x, 0.05, tel.z, 0, 0, 0, r * 0.85, 1, r * 0.85, this.c2.setHex(0xff6b6b).multiplyScalar(0.35 * k));
+        const r = pressure ? 1.2 : 1.15 + 0.15 * Math.sin(time * 8);
+        const y = pressure ? 0.04 : 0.07;
+        this.rings.push(tel.x, y, tel.z, pressure ? 0 : time * 2, 0, 0, r, 1, r, this.c);
+        const fillOpacity = tel.fillOpacity ?? 0.35;
+        const discOpacity = pressure ? fillOpacity / 0.5 : 0.35;
+        this.discs.push(tel.x, pressure ? 0.04 : 0.05, tel.z, 0, 0, 0, r * 0.85, 1, r * 0.85, this.c2.setHex(tel.fill ?? 0xff6b6b).multiplyScalar(k * discOpacity));
       }
     }
   }
@@ -836,8 +873,12 @@ export class EffectsView {
     }
     this.reticleRing.position.set(aim.x, RETICLE_Y, aim.z);
     this.reticleRing.rotation.y = time * 2.4;
-    const pulse = 1 + Math.sin(time * 10) * 0.05;
+    const sap = this.sapScale();
+    const pulse = (1 + Math.sin(time * 10) * 0.05) * sap;
     this.reticleRing.scale.setScalar(pulse);
+    if (this.reticleMat) {
+      this.reticleMat.color.setHex(sap < 1 ? 0xe76f51 : PALETTE.cyan);
+    }
     this.reticleDot.position.set(aim.x, RETICLE_Y + 0.005, aim.z);
     this.tip.copy(muzzle);
     const arr = this.aimPositions.array as Float32Array;
